@@ -43,8 +43,7 @@ internal fun linkedFileBinding(linkedPath: String?, isMissing: Boolean): Binding
     }
 
     return BindingSpec(
-        label = "File",
-        value = linkedPath ?: "not linked",
+        path = linkedPath,
         badge = badge,
         items = items,
     )

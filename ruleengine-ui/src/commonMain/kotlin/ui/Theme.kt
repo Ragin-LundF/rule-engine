@@ -11,9 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import ui.theme.PanelType
 import ui.theme.ThemeController
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.SurfaceDimens
 
 // ── Modern dark-blue palette ─────────────────────────────────────────────────
 // Every token is a getter over the current theme's snapshot-state palette
@@ -41,16 +44,17 @@ val BorderColor: Color get() = ThemeController.palette.borderColor
 val PrimaryBlue: Color get() = ThemeController.palette.primaryBlue
 val PrimaryBlueDim: Color get() = ThemeController.palette.primaryBlueDim
 val PrimaryBlueLight: Color get() = ThemeController.palette.primaryBlueLight
-val PrimaryGlow: Color get() = PrimaryBlue.copy(alpha = 0.15f)
+val PrimaryGlow: Color get() = ThemeController.palette.primaryWash
 
 // Semantic accents
 val AccentGreen: Color get() = ThemeController.palette.accentGreen
-val AccentGreenSoft: Color get() = AccentGreen.copy(alpha = 0.12f)
+val AccentGreenSoft: Color get() = ThemeController.palette.goodWash
 val AccentRed: Color get() = ThemeController.palette.accentRed
+val AccentRedSoft: Color get() = ThemeController.palette.dangerWash
 val AccentOrange: Color get() = ThemeController.palette.accentOrange
-val AccentOrangeSoft: Color get() = AccentOrange.copy(alpha = 0.12f)
+val AccentOrangeSoft: Color get() = ThemeController.palette.warnWash
 val AccentPurple: Color get() = ThemeController.palette.accentPurple
-val AccentPurpleSoft: Color get() = AccentPurple.copy(alpha = 0.12f)
+val AccentPurpleSoft: Color get() = ThemeController.palette.purpleWash
 val AccentCyan: Color get() = ThemeController.palette.accentCyan
 val AccentCyanSoft: Color get() = AccentCyan.copy(alpha = 0.12f)
 
@@ -60,14 +64,14 @@ val TextSecondary: Color get() = ThemeController.palette.textSecondary
 val TextMuted: Color get() = ThemeController.palette.textMuted
 val TextOnPrimary: Color get() = ThemeController.palette.textOnPrimary
 
-// DSL syntax highlighting colours (kept stable so highlighting behaviour is unchanged).
-// Mapping matches the prototype's code pane.
+// DSL syntax highlighting colours. A number is a value like a string (`.value` in workbench.css),
+// so it looks the same in a builder row and in Code.
 val ColorKeyword: Color get() = PrimaryBlue
-val ColorLogic: Color get() = AccentPurple
+val ColorLogic: Color get() = PrimaryBlue
 val ColorField: Color get() = AccentCyan
 val ColorAction: Color get() = AccentPurple
 val ColorString: Color get() = AccentGreen
-val ColorNumber: Color get() = AccentOrange
+val ColorNumber: Color get() = AccentGreen
 val ColorOp: Color get() = TextSecondary
 
 @Composable
@@ -75,11 +79,7 @@ fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colors = materialColors(),
         typography = workbenchTypography(),
-        shapes = Shapes(
-            small  = RoundedCornerShape(6.dp),
-            medium = RoundedCornerShape(10.dp),
-            large  = RoundedCornerShape(14.dp),
-        ),
+        shapes = workbenchShapes,
         content = content,
     )
 }
@@ -123,56 +123,32 @@ private fun materialColors(): Colors = if (ThemeController.isDark) {
     )
 }
 
-private fun workbenchTypography(): Typography = Typography(
-    h4 = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize   = 24.sp,
-        letterSpacing = (-0.5).sp,
-        color = TextPrimary,
-    ),
-    h5 = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize   = 20.sp,
-        letterSpacing = 0.sp,
-        color = TextPrimary,
-    ),
-    h6 = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize   = 16.sp,
-        letterSpacing = 0.sp,
-        color = TextPrimary,
-    ),
-    subtitle1 = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize   = 13.sp,
-        letterSpacing = 0.25.sp,
-        color = TextPrimary,
-    ),
-    subtitle2 = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize   = 12.sp,
-        letterSpacing = 0.25.sp,
-        color = TextSecondary,
-    ),
-    body1 = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize   = 14.sp,
-        color = TextPrimary,
-    ),
-    body2 = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize   = 13.sp,
-        color = TextSecondary,
-    ),
-    caption = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize   = 12.sp,
-        color = TextSecondary,
-        letterSpacing = 0.25.sp,
-    ),
-    button = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize   = 12.sp,
-        letterSpacing = 0.25.sp,
-    ),
+/**
+ * Material's text slots, filled from [WorkbenchType] so untouched `MaterialTheme.typography` call sites follow
+ * the workbench styles. Each slot keeps the colour it had before; `subtitle2` has no workbench style.
+ */
+internal fun workbenchTypography(): Typography {
+    return Typography(
+        h4 = WorkbenchType.h1.copy(color = TextPrimary),
+        h5 = WorkbenchType.h2.copy(color = TextPrimary),
+        h6 = WorkbenchType.h3.copy(color = TextPrimary),
+        subtitle1 = WorkbenchType.button.copy(color = TextPrimary),
+        subtitle2 = TextStyle(
+            fontWeight = FontWeight.Medium,
+            fontSize   = PanelType.SUBTITLE_SIZE,
+            letterSpacing = PanelType.SUBTITLE_LETTER_SPACING,
+            color = TextSecondary,
+        ),
+        body1 = WorkbenchType.body.copy(color = TextPrimary),
+        body2 = WorkbenchType.input.copy(color = TextSecondary),
+        button = WorkbenchType.button,
+        caption = WorkbenchType.small.copy(color = TextSecondary),
+        overline = WorkbenchType.cap,
+    )
+}
+
+internal val workbenchShapes = Shapes(
+    small = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS),
+    medium = RoundedCornerShape(size = CanvasDimens.BOX_RADIUS),
+    large = RoundedCornerShape(size = SurfaceDimens.DIALOG_RADIUS),
 )

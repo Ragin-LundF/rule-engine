@@ -12,6 +12,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -160,5 +161,82 @@ class RuleTestControllerTest {
 
         assertEquals(expected = "kept", actual = controller.input.value.inputJson)
         assertEquals(expected = "Input JSON load cancelled", actual = state.status.value)
+    }
+
+    @Test
+    fun `only a run that asks for it keeps its refusal for a dialog`() = test {
+        val refused = SimulationOutcome.InvalidJson(reason = "Unexpected end of input")
+        val (_, controller) = controller(service = RecordingService(outcome = refused))
+
+        controller.run(ruleText = "rule \"r\" { }")
+        settle()
+        assertNull(actual = controller.refusal.value, message = "Test mode reports inline, never in a dialog")
+
+        controller.run(ruleText = "rule \"r\" { }", explainRefusal = true)
+        settle()
+        assertEquals(expected = refused, actual = controller.refusal.value)
+
+        controller.dismissRefusal()
+        assertNull(actual = controller.refusal.value)
+    }
+
+    @Test
+    fun `another record or another test target drops the last outcome`() = test {
+        val (_, controller) = controller(service = RecordingService())
+        controller.run(ruleText = RULE)
+        settle()
+
+        controller.update(next = controller.input.value.copy(selectedRuleId = "r"))
+        assertEquals(expected = SimulationOutcome.Idle, actual = controller.input.value.outcome)
+
+        controller.run(ruleText = RULE)
+        settle()
+        assertTrue(actual = controller.input.value.outcome is SimulationOutcome.Completed)
+        controller.inputChanged(json = "{\"a\": 1}")
+        assertEquals(expected = SimulationOutcome.Idle, actual = controller.input.value.outcome)
+        assertEquals(expected = "{\"a\": 1}", actual = controller.input.value.inputJson)
+    }
+
+    @Test
+    fun `a loaded record drops the last outcome`() = test {
+        val (_, controller) = controller(service = RecordingService(), pickJson = { "{\"b\": 2}" })
+        controller.run(ruleText = RULE)
+        settle()
+
+        controller.loadInputJson()
+        settle()
+
+        assertEquals(expected = SimulationOutcome.Idle, actual = controller.input.value.outcome)
+    }
+
+    @Test
+    fun `a run overtaken by an edit of the entry drops its result`() = test {
+        lateinit var controller: RuleTestController
+        val editingService = object : RuleSimulationService {
+            override fun simulate(
+                schemaText: String,
+                actionsText: String,
+                ruleText: String,
+                ruleId: String,
+                inputJson: String,
+                scope: String,
+                missingCollectionsAsEmpty: Boolean,
+            ): SimulationResult {
+                controller.entryChanged()
+                return SimulationResult(outcome = SimulationOutcome.InvalidJson(reason = "late"))
+            }
+        }
+        controller = controller(service = editingService).second
+
+        controller.run(ruleText = RULE, explainRefusal = true)
+        settle()
+
+        assertFalse(actual = controller.input.value.isRunning)
+        assertEquals(expected = SimulationOutcome.Idle, actual = controller.input.value.outcome)
+        assertNull(actual = controller.refusal.value, message = "a stale run must not open a dialog either")
+    }
+
+    private companion object {
+        const val RULE = "rule \"r\" { }"
     }
 }

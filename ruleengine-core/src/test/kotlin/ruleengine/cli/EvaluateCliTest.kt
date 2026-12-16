@@ -116,7 +116,7 @@ class EvaluateCliTest {
 
     private fun oversizedInput(): String {
         return "{" +
-            "\"purpose\":\"" +
+            """"purpose":"""" +
             "a".repeat(FileInputSupport.DEFAULT_MAX_BYTES.toInt()) +
             "\"}"
     }

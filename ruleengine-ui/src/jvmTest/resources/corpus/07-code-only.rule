@@ -1,0 +1,20 @@
+# Corpus: parts the Builder keeps as written (code only) while the rest of the rule stays editable.
+
+rule "c-code-only-threshold" {
+  when
+    count(orders) > 0
+
+  then
+    set leadMonths = 1
+}
+
+rule "c-code-only-plain-lists" {
+  when
+    note in [true, false]
+    and orderCode in ["a", true, 1]
+    and orderCode in [["a"], "b"]
+    and channel in [true, "x"] ignoreCase
+
+  then
+    mark "odd-lists"
+}

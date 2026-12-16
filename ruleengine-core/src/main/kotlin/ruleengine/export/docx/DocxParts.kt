@@ -293,9 +293,9 @@ internal object DocxParts {
 
     /** A4 portrait with 25 mm margins, in twentieths of a point. */
     fun sectionProperties(): String {
-        return "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/>" +
-            "<w:pgMar w:top=\"1418\" w:right=\"1418\" w:bottom=\"1418\" w:left=\"1418\" " +
-            "w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr>"
+        return """<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>""" +
+            """<w:pgMar w:top="1418" w:right="1418" w:bottom="1418" w:left="1418" """ +
+            """w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>"""
     }
 
     /** Hairline borders on every edge, so a table reads as a grid without shouting. */
@@ -303,11 +303,11 @@ internal object DocxParts {
         val edges = listOf("top", "left", "bottom", "right", "insideH", "insideV")
 
         return edges.joinToString(separator = "", prefix = "<w:tblBorders>", postfix = "</w:tblBorders>") { edge ->
-            "<w:$edge w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"$HAIRLINE\"/>"
+            """<w:$edge w:val="single" w:sz="4" w:space="0" w:color="$HAIRLINE"/>"""
         }
     }
 
     fun headerCellShading(): String {
-        return "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"$CODE_BACKGROUND\"/>"
+        return """<w:shd w:val="clear" w:color="auto" w:fill="$CODE_BACKGROUND"/>"""
     }
 }

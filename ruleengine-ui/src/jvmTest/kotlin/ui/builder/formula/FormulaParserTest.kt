@@ -63,7 +63,7 @@ class FormulaParserTest {
             "purpose contains \"rent\" ignoreCase",
             "iban startsWith \"DE\"",
             "amount between 10 20",
-            "status in [\"paid\", \"sent\"]",
+            """status in ["paid", "sent"]""",
             "count(invoices) > 2",
             "sum(invoices.amount) >= 500",
             "avg(orders.total) < 99.5",
@@ -252,7 +252,7 @@ class FormulaApplyTest {
             actual = generated.contains("or status equals \"sent\""),
             message = "the join was lost — the rule now means something else:\n$generated",
         )
-        Parser(input = generated).parseRules().single()
+        assertEquals(expected = 1, actual = Parser(input = generated).parseRules().size, message = generated)
     }
 
     @Test
@@ -269,7 +269,7 @@ class FormulaApplyTest {
         assertTrue(actual = state.replaceNodeFromFormula(id = inner, parsed = parsed.node))
         val generated = BuilderToRuleDsl.generate(state = state).orEmpty()
         assertTrue(actual = generated.contains("amount > 500"), message = generated)
-        Parser(input = generated).parseRules().single()
+        assertEquals(expected = 1, actual = Parser(input = generated).parseRules().size, message = generated)
     }
 
     @Test

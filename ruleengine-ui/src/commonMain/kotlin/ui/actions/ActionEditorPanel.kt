@@ -7,20 +7,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import ui.TextSecondary
 import ui.actions.canvas.ActionsCanvas
 import ui.actions.model.ActionEditorState
 import ui.components.SectionTitle
+import ui.editor.PlainYamlField
 import ui.editor.YamlEditorPane
 import ui.editor.yaml.YamlModelSync
+import ui.theme.dimens.ControlDimens
 import ui.workbench.model.mode.ActionMode
+import ui.workbench.workspace.canvasPadding
 
 /**
  * A composable function representing the Action Editor Panel. It allows users
@@ -49,23 +50,20 @@ fun ActionEditorPanel(
     selectedActionName: String? = null,
     /** How many loaded rules emit each action. */
     emittedBy: Map<String, Int> = emptyMap(),
+    /** A rule file that does not parse: emitters are unknown, so no action is removed. */
+    unparsableFile: String? = null,
     onMessage: (String) -> Unit = {},
     yamlEditor: @Composable (
         value: TextFieldValue,
         onValueChange: (TextFieldValue) -> Unit,
         modifier: Modifier,
     ) -> Unit = { value, onValueChange, fieldModifier ->
-        OutlinedTextField(
-            value = value.text,
-            onValueChange = { onValueChange(TextFieldValue(text = it)) },
-            modifier = fieldModifier,
-            textStyle = MaterialTheme.typography.body2,
-        )
+        PlainYamlField(value = value, onValueChange = onValueChange, modifier = fieldModifier)
     },
 ) {
     Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxSize().padding(paddingValues = canvasPadding()),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP),
     ) {
         when (mode) {
             ActionMode.VISUAL -> ActionsCanvas(
@@ -75,6 +73,7 @@ fun ActionEditorPanel(
                 selectedName = selectedActionName,
                 onSelectName = { name -> onInspectAction?.invoke(name) },
                 emittedBy = emittedBy,
+                unparsableFile = unparsableFile,
                 onMessage = onMessage,
             )
             ActionMode.YAML -> YamlActionEditor(
@@ -112,7 +111,7 @@ private fun YamlActionEditor(
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

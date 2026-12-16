@@ -1,5 +1,7 @@
 package ui.tester.model
 
+import ui.components.header.model.BadgeTone
+
 /**
  * How close a rule came to firing.
  *
@@ -41,4 +43,32 @@ enum class RuleMatchStatus {
 
     /** The rule did not fire and none of its conditions held. */
     NO_MATCH,
+}
+
+/**
+ * Tag tone of a status, as the prototype draws it (OQ-5): Matched green, Not exists amber, every other
+ * status gray. The label always says which it is, so the tone is secondary; red is left to real errors.
+ */
+fun RuleMatchStatus.tone(): BadgeTone {
+    return when (this) {
+        RuleMatchStatus.MATCHED -> BadgeTone.SUCCESS
+        RuleMatchStatus.NOT_EXISTS_MATCHED -> BadgeTone.WARNING
+        RuleMatchStatus.ELSE_MATCHED,
+        RuleMatchStatus.PARTIAL,
+        RuleMatchStatus.NO_MATCH,
+        RuleMatchStatus.NOT_EVALUATED,
+        -> BadgeTone.NEUTRAL
+    }
+}
+
+/** The status as the tag reads it. */
+fun RuleMatchStatus.label(): String {
+    return when (this) {
+        RuleMatchStatus.MATCHED -> "Matched"
+        RuleMatchStatus.ELSE_MATCHED -> "Else"
+        RuleMatchStatus.NOT_EXISTS_MATCHED -> "Not exists"
+        RuleMatchStatus.PARTIAL -> "Partial"
+        RuleMatchStatus.NO_MATCH -> "No match"
+        RuleMatchStatus.NOT_EVALUATED -> "Not evaluated"
+    }
 }

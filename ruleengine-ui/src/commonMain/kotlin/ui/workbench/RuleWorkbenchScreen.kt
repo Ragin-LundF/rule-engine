@@ -3,8 +3,9 @@ package ui.workbench
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 import ui.components.WorkbenchShell
+import ui.theme.dimens.ResponsiveDimens
 
 /**
  * Shared workbench screen shell.
@@ -19,8 +20,10 @@ fun RuleWorkbenchScreen(
     centerContent: @Composable () -> Unit,
     rightPanel: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
-    rightPanelWidth: Dp = 320.dp,
-    /** Forwarded to the shell's splitter; null leaves the panel a fixed width. */
+    rightPanelWidth: (window: DpSize) -> Dp = { window -> ResponsiveDimens.asideWidth(window = window) },
+    /** Whether the open panel may overlay the centre in a narrow window. */
+    rightPanelMayOverlay: Boolean = true,
+    /** Forwarded to the shell's splitter with the new width; null leaves the panel a fixed width. */
     onRightPanelResize: ((Dp) -> Unit)? = null,
 ) {
     WorkbenchShell(
@@ -31,6 +34,7 @@ fun RuleWorkbenchScreen(
         rightPanel = rightPanel,
         modifier = modifier,
         rightPanelWidth = rightPanelWidth,
+        rightPanelMayOverlay = rightPanelMayOverlay,
         onRightPanelResize = onRightPanelResize,
     )
 }

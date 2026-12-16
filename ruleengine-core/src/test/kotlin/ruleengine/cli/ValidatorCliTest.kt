@@ -62,9 +62,9 @@ class ValidatorCliTest {
     }
 
     private fun oversizedRule(): String {
-        return "rule \"oversized\" { when purpose contains \"" +
+        return """rule "oversized" { when purpose contains """" +
             "a".repeat(ruleengine.core.io.FileInputSupport.DEFAULT_MAX_BYTES.toInt()) +
-            "\" then label \"x\" }"
+            """" then label "x" }"""
     }
 }
 

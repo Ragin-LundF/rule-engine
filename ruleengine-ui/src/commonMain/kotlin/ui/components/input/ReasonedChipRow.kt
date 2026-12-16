@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import ui.AccentOrange
 import ui.BgElevated
 import ui.BorderColor
@@ -25,6 +24,8 @@ import ui.PrimaryBlue
 import ui.TextPrimary
 import ui.TextSecondary
 import ui.components.input.model.ReasonedChip
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 
 /**
  * A set of choices where some are not allowed, and say so.
@@ -49,11 +50,14 @@ fun ReasonedChipRow(
 ) {
     val blocked = chips.filter { chip -> chip.blockedReason != null }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space = 6.dp)) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_6),
+    ) {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_4),
+            verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_4),
         ) {
             chips.forEach { chip ->
                 Chip(
@@ -131,9 +135,9 @@ private fun Chip(chip: ReasonedChip, clickable: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .clip(shape = RoundedCornerShape(percent = 50))
             .background(color = paint.fill)
-            .border(width = 1.dp, color = paint.border, shape = RoundedCornerShape(percent = 50))
+            .border(width = ControlDimens.BORDER, color = paint.border, shape = RoundedCornerShape(percent = 50))
             .clickable(enabled = clickable, onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = PanelDimens.SPACE_9, vertical = PanelDimens.SPACE_4),
     )
 }
 

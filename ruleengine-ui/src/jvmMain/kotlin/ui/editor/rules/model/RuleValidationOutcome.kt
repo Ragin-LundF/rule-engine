@@ -7,7 +7,7 @@ import ruleengine.core.errors.ValidationDiagnostic
  *
  * A throw is a result, not an error to propagate: the parser rejects half-typed text constantly
  * while someone is editing, and each caller has its own idea of what to do about that — the
- * debounced pass ignores it, the Validate button reports it.
+ * debounced pass lists a parse error in Checks only, the Validate button also reports it.
  */
 internal sealed interface RuleValidationOutcome {
 

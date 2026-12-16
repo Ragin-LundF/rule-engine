@@ -20,7 +20,9 @@ import java.util.prefs.Preferences
  */
 object DockPersistence {
     private const val HEIGHT_KEY = "dockHeight"
-    private const val EXPANDED_PREFIX = "dockExpanded."
+    // A new key: values under the old "dockExpanded." were also written by tab clicks and older builds, and
+    // read as the user's choice they would keep the short-window default (Q-646) from ever showing.
+    private const val EXPANDED_PREFIX = "dockOpen."
     private val prefs: Preferences = Preferences.userRoot().node("rule-engine-ui")
 
     fun loadHeight(): Float = prefs.getFloat(HEIGHT_KEY, DEFAULT_HEIGHT).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
@@ -29,22 +31,25 @@ object DockPersistence {
         prefs.putFloat(HEIGHT_KEY, height.coerceIn(MIN_HEIGHT, MAX_HEIGHT))
     }
 
-    fun loadExpanded(surface: DockSurface): Boolean =
-        prefs.getBoolean(EXPANDED_PREFIX + surface.name, surface.openByDefault)
+    /** Null when the user never opened or closed this dock, so the default can still depend on the window. */
+    fun loadExpanded(surface: DockSurface): Boolean? {
+        val key = EXPANDED_PREFIX + surface.name
+        return if (prefs.get(key, null) == null) null else prefs.getBoolean(key, false)
+    }
 
     fun saveExpanded(surface: DockSurface, expanded: Boolean) {
         prefs.putBoolean(EXPANDED_PREFIX + surface.name, expanded)
     }
 
-    /** What the Builder's dock used to cap its body at, which was a readable amount of text. */
-    const val DEFAULT_HEIGHT: Float = 220f
+    /** The preview's height (D-10): `height = 116` in the prototype; a double-click on the grip returns to it. */
+    const val DEFAULT_HEIGHT: Float = 116f
 
-    /** Below this the header is most of the panel and the preview shows two lines. */
-    const val MIN_HEIGHT: Float = 120f
+    /** `Math.max(65, …)` in the prototype's grip drag. */
+    const val MIN_HEIGHT: Float = 65f
 
     /**
      * An upper bound rather than none: past this the canvas is the smaller half, and the dock is
-     * reference material. The window may impose a lower ceiling than this — see `CanvasDockScaffold`.
+     * reference material. The window imposes a lower ceiling (34 % of its height) — see `CanvasDockScaffold`.
      */
     const val MAX_HEIGHT: Float = 640f
 }

@@ -1,15 +1,11 @@
 package ui.components.header
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,81 +14,75 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import ui.AccentOrange
-import ui.Bg
-import ui.BorderColor
-import ui.PrimaryBlue
-import ui.TextMuted
-import ui.TextPrimary
 import ui.TextSecondary
 import ui.components.StatusBadge
-import ui.components.header.model.BadgeTone
-import ui.components.header.model.BarDensity
+import ui.components.WithTooltip
+import ui.components.WorkbenchButton
 import ui.components.header.model.BindingMenuItem
 import ui.components.header.model.BindingSpec
+import ui.components.icons.WorkbenchIcon
+import ui.components.icons.WorkbenchIcons
+import ui.theme.LocalWindowSize
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.ResponsiveDimens
 
 /**
- * What an area is bound to, and the menu that changes it.
+ * What an area is bound to, and the menu that changes it (C-09).
  *
- * The value truncates before anything else in the header does: a long path is the one piece of a bar
- * that can be arbitrarily long, and letting it push the mode tabs off the edge is how a header stops
+ * A flat `TextSecondary` button: file icon, the [CompactName] of the path, chevron; the full path is the
+ * tooltip, "Link file" stands in while nothing is bound. Its width is capped by
+ * [ResponsiveDimens.bindingChipMaxWidth] and the name truncates inside it: a long path is the one piece of a
+ * bar that can be arbitrarily long, and letting it push the mode tabs off the edge is how a header stops
  * being a header.
  *
- * A [BindingSpec] with no items renders as a plain marker with no caret. That is the read-only case —
- * a loaded sample has an entry to name but no project behind it, and a menu offering two controls that
- * do nothing is worse than no menu.
+ * A [BindingSpec] with no items renders as a plain marker with no chevron. That is the read-only case —
+ * the manifest has a file to name but nothing to change it to, and a menu offering controls that do nothing
+ * is worse than no menu.
  */
 @Composable
 fun BindingChip(
     spec: BindingSpec,
     onItem: (String) -> Unit,
     modifier: Modifier = Modifier,
-    density: BarDensity = BarDensity.FULL,
 ) {
+    val window = LocalWindowSize.current
+    val spacing = areaBarSpacing(window = window)
     var expanded by remember { mutableStateOf(value = false) }
     val hasMenu = spec.items.isNotEmpty()
+    val fullName = spec.path ?: LINK_FILE
+    val name = spec.path?.let { path -> CompactName.of(path = path, siblings = spec.siblings) } ?: LINK_FILE
+    val capped = Modifier.widthIn(max = ResponsiveDimens.bindingChipMaxWidth(window = window))
+    val content = @Composable { color: Color ->
+        ChipContent(spec = spec, name = name, color = color, gap = spacing.bindingGap, hasMenu = hasMenu)
+    }
 
     Box(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .clip(shape = RoundedCornerShape(size = 7.dp))
-                .background(color = Bg)
-                .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 7.dp))
-                .clickable(enabled = hasMenu, onClick = { expanded = true })
-                .widthIn(min = 96.dp, max = maxChipWidth(density = density))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 7.dp),
-        ) {
-            if (density != BarDensity.MINIMAL) {
-                Text(
-                    text = spec.label.uppercase(),
-                    style = MaterialTheme.typography.overline,
-                    color = TextMuted,
-                )
-            }
-            Text(
-                text = spec.value,
-                style = MaterialTheme.typography.body2,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                // The value gives way before the key, the badge or the caret do: those are fixed-size
-                // and meaningless when clipped, while a truncated path still reads as a path.
-                modifier = Modifier.weight(weight = 1f, fill = false),
-            )
-            spec.badge?.let { badge ->
-                StatusBadge(label = badge.text.uppercase(), color = toneColor(tone = badge.tone))
-            }
+        WithTooltip(text = fullName, modifier = Modifier) {
             if (hasMenu) {
-                // `▼` and the brighter colour, because the smaller `▾` in a muted grey is invisible at
-                // this size — and the caret is the only thing saying this chip opens.
-                Text(text = "▼", style = MaterialTheme.typography.caption, color = TextSecondary)
+                WorkbenchButton(
+                    onClick = { expanded = true },
+                    modifier = capped.semantics { contentDescription = "File: $fullName, opens file menu" },
+                    restColor = TextSecondary,
+                    bordered = false,
+                    paddingH = spacing.bindingPaddingH,
+                ) { color -> content(color) }
+            } else {
+                Row(
+                    modifier = capped
+                        .defaultMinSize(minHeight = ControlDimens.CONTROL_MIN_HEIGHT)
+                        .semantics(mergeDescendants = true) { contentDescription = "File: $fullName" }
+                        .padding(
+                            horizontal = spacing.bindingPaddingH + ControlDimens.BORDER,
+                            vertical = ControlDimens.CONTROL_PADDING_V + ControlDimens.BORDER,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { content(TextSecondary) }
             }
         }
 
@@ -110,6 +100,31 @@ fun BindingChip(
     }
 }
 
+/** Icon, name, badge and chevron; the name gives way before the rest, which mean nothing when clipped. */
+@Composable
+private fun ChipContent(spec: BindingSpec, name: String, color: Color, gap: Dp, hasMenu: Boolean) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(space = gap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WorkbenchIcon(icon = WorkbenchIcons.File, contentDescription = null, tint = color)
+        Text(
+            text = name,
+            style = WorkbenchType.button,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(weight = 1f, fill = false),
+        )
+        spec.badge?.let { badge ->
+            StatusBadge(label = badge.text.uppercase(), tone = badge.tone, inButton = true)
+        }
+        if (hasMenu) {
+            WorkbenchIcon(icon = WorkbenchIcons.Down, contentDescription = null, tint = color)
+        }
+    }
+}
+
 /** One menu row, with whatever separates it from the row above. */
 @Composable
 private fun BindingMenuEntry(item: BindingMenuItem, onClick: () -> Unit) {
@@ -122,27 +137,4 @@ private fun BindingMenuEntry(item: BindingMenuItem, onClick: () -> Unit) {
     HeaderMenuItem(label = item.label, onClick = onClick, selected = item.selected)
 }
 
-/**
- * How much of the bar the chip may take.
- *
- * A ceiling per density rather than a weight: a weighted chip in a bar whose other children already
- * fill it is measured at zero width and disappears altogether, which is the one thing a control that
- * names the open file must never do. A ceiling truncates instead, and truncation is legible.
- */
-private fun maxChipWidth(density: BarDensity): Dp {
-    return when (density) {
-        BarDensity.FULL -> 280.dp
-        BarDensity.COMPACT -> 190.dp
-        BarDensity.MINIMAL -> 140.dp
-    }
-}
-
-/** The chip owns the colour, so a caller cannot invent a fourth meaning for a badge. */
-@Composable
-private fun toneColor(tone: BadgeTone): Color {
-    return when (tone) {
-        BadgeTone.INFO -> PrimaryBlue
-        BadgeTone.WARNING -> AccentOrange
-        BadgeTone.ERROR -> MaterialTheme.colors.error
-    }
-}
+private const val LINK_FILE = "Link file"

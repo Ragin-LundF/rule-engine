@@ -1,6 +1,7 @@
 package ui.builder
 
 import ruleengine.compiler.operators.OperatorUtils
+import ruleengine.core.analysis.VariableUsage
 import ruleengine.core.domain.OperatorNames
 import ruleengine.dsl.ast.ValueExpressionRenderer
 import ruleengine.dsl.ast.condition.AndAst
@@ -9,20 +10,21 @@ import ruleengine.dsl.ast.condition.ConditionAst
 import ruleengine.dsl.ast.condition.ExpressionAst
 import ruleengine.dsl.ast.condition.NotAst
 import ruleengine.dsl.ast.condition.OrAst
-import ruleengine.dsl.ast.literal.NumberLiteral
-import ruleengine.dsl.ast.literal.StringLiteral
+import ruleengine.dsl.ast.literal.ListLiteral
+import ruleengine.dsl.ast.literal.LiteralAst
 import ruleengine.dsl.ast.rule.ActionAst
 import ruleengine.dsl.ast.rule.ExtractionAst
 import ruleengine.dsl.ast.rule.RuleAst
 import ruleengine.dsl.ast.rule.VariableAssignmentAst
-import ruleengine.dsl.ast.value.FieldAccessAst
-import ruleengine.dsl.ast.value.FunctionCallValueAst
-import ruleengine.dsl.ast.value.ValueExpressionAst
+import ruleengine.dsl.ast.value.LiteralValueAst
+import ui.builder.RuleAstToBuilderMapper.mapRowLeaf
 import ui.builder.model.BuilderAction
 import ui.builder.model.BuilderConditionNode
 import ui.builder.model.BuilderExtraction
 import ui.builder.model.BuilderRule
 import ui.builder.model.BuilderVariable
+import ui.builder.model.LiteralKind
+import ui.builder.model.LiteralValue
 
 /**
  * Maps a parsed [RuleAst] to a [BuilderRule] suitable for the visual Builder editor.
@@ -33,105 +35,93 @@ import ui.builder.model.BuilderVariable
  *   field paths (including filtered ones, at any depth) or literals
  * - [NotAst] — rendered as a negation flag on the node it wraps
  * - Flat or nested combinations of [AndAst] and [OrAst]
- * - [ActionAst] with [StringLiteral] or [NumberLiteral] arguments, in the `then` block and in the
- *   optional `else` block
+ * - [ActionAst] in every branch, with an optional extraction
  *
  * Tree structure is preserved via [BuilderConditionNode.Group] nodes so that parenthesized grouping
  * is maintained through the round-trip.
  *
- * Only `then`-block extractions and shapes the engine itself rejects produce
- * [BuilderRule.Unsupported]; the reason names the construct that caused it.
+ * A value, filter, assignment value, condition list or action argument the Builder cannot edit is kept
+ * as its exact DSL text (a [ui.builder.model.BuilderOperand.Raw], or a [LiteralKind.RAW] value), so the
+ * rest of the rule stays editable. Every rule that parses therefore maps to [BuilderRule.Supported];
+ * [BuilderRule.Unsupported] is left for a future condition or clause kind this mapper does not know.
  */
 object RuleAstToBuilderMapper {
 
     fun map(rule: RuleAst): BuilderRule {
-        val conditionNodes = collectNodes(expr = rule.condition, joinToPrevious = "")
-            ?: return BuilderRule.Unsupported(
-                id = rule.id,
-                reason = unsupportedReason(expr = rule.condition),
-            )
-
-        val variables = mapVariables(assignments = rule.assignments)
-            ?: return BuilderRule.Unsupported(id = rule.id, reason = unsupportedAssignmentReason(rule = rule))
-        val elseVariables = mapVariables(assignments = rule.elseAssignments)
-            ?: return BuilderRule.Unsupported(id = rule.id, reason = unsupportedAssignmentReason(rule = rule))
-        val notExistsVariables = mapVariables(assignments = rule.notExistsAssignments)
-            ?: return BuilderRule.Unsupported(id = rule.id, reason = unsupportedAssignmentReason(rule = rule))
-
         return BuilderRule.Supported(
             id = rule.id,
             description = rule.description.orEmpty(),
-            conditionNodes = conditionNodes,
+            conditionNodes = collectNodes(expr = rule.condition, joinToPrevious = ""),
             actions = rule.actions.map { mapAction(action = it) },
-            variables = variables,
+            variables = mapVariables(assignments = rule.assignments),
             elseActions = rule.elseActions.map { mapAction(action = it) },
-            elseVariables = elseVariables,
+            elseVariables = mapVariables(assignments = rule.elseAssignments),
             stopOnThen = rule.stopOnThen,
             stopOnElse = rule.stopOnElse,
             notExistsActions = rule.notExistsActions.map { mapAction(action = it) },
-            notExistsVariables = notExistsVariables,
+            notExistsVariables = mapVariables(assignments = rule.notExistsAssignments),
             stopOnNotExists = rule.stopOnNotExists,
+            reads = VariableUsage.readsOf(rule = rule).toList(),
+            writes = VariableUsage.writesOf(rule = rule).toList(),
+            ownResolvedReads = VariableUsage.ownResolvedReadsOf(rule = rule).toList(),
         )
     }
 
     /**
-     * Null when any assignment's value is an expression the Builder cannot render.
-     *
      * [VariableAssignmentAst.kind] has to be carried through, not defaulted: an `add` mapped as a
      * `set` would be written back as `set topics = "billing"`, turning an accumulator into a scalar
      * and breaking every guard in the rule set — silent data loss rather than a missing feature.
      */
-    private fun mapVariables(assignments: List<VariableAssignmentAst>): List<BuilderVariable>? {
+    private fun mapVariables(assignments: List<VariableAssignmentAst>): List<BuilderVariable> {
         return assignments.map { assignment ->
-            val expression = mapValueExpression(expr = assignment.expression) ?: return null
             BuilderVariable(
                 id = nextId(prefix = "var"),
                 name = assignment.name,
-                expression = expression,
+                expression = mapValueExpression(expr = assignment.expression),
                 kind = assignment.kind,
             )
         }
-    }
-
-    private fun unsupportedAssignmentReason(rule: RuleAst): String {
-        val assignments = rule.assignments + rule.elseAssignments + rule.notExistsAssignments
-        val name = assignments.firstOrNull { assignment ->
-            mapValueExpression(expr = assignment.expression) == null
-        }?.name
-        return "Rule assigns '$name' from an expression the Builder cannot edit yet."
     }
 
     // ── recursive node collection ─────────────────────────────────────────────
 
     /**
      * Recursively collects [BuilderConditionNode] entries, preserving group structure.
-     * Returns null for unsupported expressions.
+     *
+     * [leaf] maps a single comparison with its join. Rows use [mapRowLeaf]; a filter with `and`/`or`/`not`
+     * passes its own, so its parts get the same joins, negation and groups as the rows.
      */
-    private fun collectNodes(
+    internal fun collectNodes(
         expr: ExpressionAst,
         joinToPrevious: String,
-    ): List<BuilderConditionNode>? {
+        leaf: (ExpressionAst, String) -> BuilderConditionNode = ::mapRowLeaf,
+    ): List<BuilderConditionNode> {
         return when (expr) {
-            is ConditionAst -> mapConditionAst(condition = expr, joinToPrevious = joinToPrevious)?.let { listOf(it) }
-
-            is ComparisonExpressionAst -> mapComparisonAst(
-                comparison = expr,
-                joinToPrevious = joinToPrevious,
-            )?.let { listOf(it) }
-
-            is NotAst -> mapNot(expr = expr, joinToPrevious = joinToPrevious)
+            is NotAst -> mapNot(expr = expr, joinToPrevious = joinToPrevious, leaf = leaf)
 
             is AndAst -> collectGroupedChildren(
                 children = expr.children,
                 groupJoin = "and",
                 parentJoin = joinToPrevious,
+                leaf = leaf,
             )
 
             is OrAst -> collectGroupedChildren(
                 children = expr.children,
                 groupJoin = "or",
                 parentJoin = joinToPrevious,
+                leaf = leaf,
             )
+
+            is ConditionAst, is ComparisonExpressionAst -> listOf(leaf(expr, joinToPrevious))
+        }
+    }
+
+    private fun mapRowLeaf(expr: ExpressionAst, joinToPrevious: String): BuilderConditionNode {
+        return when (expr) {
+            is ConditionAst -> mapConditionAst(condition = expr, joinToPrevious = joinToPrevious)
+            is ComparisonExpressionAst -> mapComparisonAst(comparison = expr, joinToPrevious = joinToPrevious)
+            else -> error("Not a leaf: $expr")
         }
     }
 
@@ -142,10 +132,13 @@ object RuleAstToBuilderMapper {
     private fun mapNot(
         expr: NotAst,
         joinToPrevious: String,
-    ): List<BuilderConditionNode>? {
-        val childNodes = collectNodes(expr = expr.child, joinToPrevious = joinToPrevious) ?: return null
+        leaf: (ExpressionAst, String) -> BuilderConditionNode,
+    ): List<BuilderConditionNode> {
+        val childNodes = collectNodes(expr = expr.child, joinToPrevious = joinToPrevious, leaf = leaf)
         val single = childNodes.singleOrNull()
-        if (single != null) {
+        // `not not x`: a second flag would cancel the first, so the inner `not` keeps its own brackets — and
+        // `not (not x)` is the same AST. (`not` on an unknown is not the unknown, so the two never cancel.)
+        if (single != null && !single.negated) {
             return listOf(negate(node = single))
         }
         return listOf(
@@ -187,12 +180,13 @@ object RuleAstToBuilderMapper {
         children: List<ExpressionAst>,
         groupJoin: String,
         parentJoin: String,
-    ): MutableList<BuilderConditionNode>? {
+        leaf: (ExpressionAst, String) -> BuilderConditionNode,
+    ): MutableList<BuilderConditionNode> {
         val result = mutableListOf<BuilderConditionNode>()
 
         children.forEachIndexed { index, child ->
             val childJoin = if (index == 0) parentJoin else groupJoin
-            val nodes = collectNodes(expr = child, joinToPrevious = childJoin) ?: return null
+            val nodes = collectNodes(expr = child, joinToPrevious = childJoin, leaf = leaf)
 
             if (nodes.size == 1) {
                 result.add(nodes.single())
@@ -200,7 +194,7 @@ object RuleAstToBuilderMapper {
                 // Multiple nodes from a differently-joined sub-expression need a Group
                 result.add(
                     BuilderConditionNode.Group(
-                        nodeId = "grp-${result.size}",
+                        nodeId = nextId(prefix = "grp"),
                         nodes = nodes,
                         joinToPrevious = childJoin,
                     )
@@ -216,15 +210,23 @@ object RuleAstToBuilderMapper {
     private fun mapConditionAst(
         condition: ConditionAst,
         joinToPrevious: String,
-    ): BuilderConditionNode.Condition? {
-        val literalValue = literalToValue(lit = condition.value) ?: return null
+    ): BuilderConditionNode.Condition {
+        val normalized = normalizeOperator(operator = condition.operator)
+        // A list the row cannot hold — a nested one, or one after an operator that takes a single value —
+        // keeps its text: the row would otherwise write it as `""`. Its operator keeps its spelling too,
+        // since `==` before a list is not the same AST as `equals`.
+        val held = literalToValue(lit = condition.value)
+            ?.takeUnless { condition.value is ListLiteral && !OperatorOptions.isList(operator = normalized) }
+        val literalValue = held ?: rawValue(lit = condition.value)
         return BuilderConditionNode.Condition(
             nodeId = nextId(prefix = "nid"),
             field = condition.field,
-            operator = normalizeOperator(operator = condition.operator),
+            operator = if (held == null) condition.operator else normalized,
             value = literalValue.value,
+            valueKind = literalValue.kind,
             valueTo = literalValue.valueTo,
             listItems = literalValue.listItems,
+            listItemKinds = literalValue.listItemKinds,
             ignoreCase = condition.ignoreCase,
             joinToPrevious = joinToPrevious,
         )
@@ -233,14 +235,12 @@ object RuleAstToBuilderMapper {
     private fun mapComparisonAst(
         comparison: ComparisonExpressionAst,
         joinToPrevious: String,
-    ): BuilderConditionNode.Comparison? {
-        val left = mapValueExpression(expr = comparison.left) ?: return null
-        val right = mapValueExpression(expr = comparison.right) ?: return null
+    ): BuilderConditionNode.Comparison {
         return BuilderConditionNode.Comparison(
             nodeId = nextId(prefix = "cmp"),
-            left = left,
+            left = mapValueExpression(expr = comparison.left),
             operator = ValueExpressionRenderer.symbol(operator = comparison.operator),
-            right = right,
+            right = mapValueExpression(expr = comparison.right),
             ignoreCase = comparison.ignoreCase,
             joinToPrevious = joinToPrevious,
         )
@@ -249,12 +249,30 @@ object RuleAstToBuilderMapper {
     // ── value expressions ─────────────────────────────────────────────────────
 
     private fun mapAction(action: ActionAst): BuilderAction {
-        val args = action.arguments.map { literalToValue(lit = it)?.value ?: "?" }
+        val args = action.arguments.map { argument -> mapActionArgument(lit = argument) }
         return BuilderAction(
             id = nextId(prefix = "act"),
             name = action.name,
-            arguments = args,
+            arguments = args.map { arg -> arg.value },
+            argumentKinds = args.map { arg -> arg.kind },
             extraction = mapExtraction(extraction = action.extraction),
+        )
+    }
+
+    /**
+     * One action argument as text and kind. An argument row holds a single value, so a list — or
+     * anything else it cannot hold — keeps its exact DSL text as [LiteralKind.RAW] instead of
+     * becoming a placeholder in the file.
+     */
+    private fun mapActionArgument(lit: LiteralAst): LiteralValue {
+        return literalToValue(lit = lit)?.takeUnless { lit is ListLiteral } ?: rawValue(lit = lit)
+    }
+
+    /** [lit] as its exact DSL text, written back verbatim. */
+    private fun rawValue(lit: LiteralAst): LiteralValue {
+        return LiteralValue(
+            value = ValueExpressionRenderer.render(expr = LiteralValueAst(literal = lit)),
+            kind = LiteralKind.RAW,
         )
     }
 
@@ -313,36 +331,6 @@ object RuleAstToBuilderMapper {
         "neq" to OperatorNames.SYMBOL_NOT_EQUALS,
         "not_equals" to OperatorNames.SYMBOL_NOT_EQUALS,
     )
-
-    /** Names the construct that prevented mapping, so the lock message is specific. */
-    private fun unsupportedReason(expr: ExpressionAst): String {
-        val construct = findUnmappable(expr = expr) ?: "an expression"
-        return "Rule uses $construct, which the Builder cannot edit yet."
-    }
-
-    private fun findUnmappable(expr: ExpressionAst): String? {
-        return when (expr) {
-            is AndAst -> expr.children.firstNotNullOfOrNull { findUnmappable(expr = it) }
-            is OrAst -> expr.children.firstNotNullOfOrNull { findUnmappable(expr = it) }
-            is NotAst -> findUnmappable(expr = expr.child)
-            is ConditionAst -> if (literalToValue(lit = expr.value) == null) {
-                "an unsupported literal value"
-            } else {
-                null
-            }
-            is ComparisonExpressionAst -> describeUnmappableOperand(expr = expr.left)
-                ?: describeUnmappableOperand(expr = expr.right)
-        }
-    }
-
-    private fun describeUnmappableOperand(expr: ValueExpressionAst): String? {
-        if (mapValueExpression(expr = expr) != null) return null
-        return when {
-            expr is FunctionCallValueAst -> "a function argument the Builder cannot represent"
-            expr is FieldAccessAst -> "a field path the Builder cannot represent"
-            else -> "an unsupported value expression"
-        }
-    }
 
     // Using a simple counter instead of java.util.UUID so this code can
     // eventually move to commonMain without a JVM dependency.

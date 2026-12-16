@@ -19,6 +19,8 @@ import ui.dock.model.DockBadgeKind
 import ui.dock.model.DockSurface
 import ui.dock.model.DockTab
 import ui.schema.SchemaIssue
+import ui.theme.LocalWindowSize
+import ui.theme.dimens.ResponsiveDimens
 import ui.yaml.annotateYaml
 import ui.yaml.model.YamlEditorType
 
@@ -53,7 +55,8 @@ internal fun YamlAreaWithDock(
     usagesContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val expanded = dock.isExpanded(surface = surface)
+    val windowIsShort = ResponsiveDimens.isShort(window = LocalWindowSize.current)
+    val expanded = dock.isExpanded(surface = surface, windowIsShort = windowIsShort)
     CanvasDockScaffold(
         expanded = expanded,
         dockHeight = dock.heightDp.dp,
@@ -69,7 +72,6 @@ internal fun YamlAreaWithDock(
         dock = {
             EditorDock(
                 tabs = yamlDockTabs(
-                    fileName = fileName,
                     yaml = yaml,
                     editorType = editorType,
                     highlight = highlight,
@@ -81,7 +83,8 @@ internal fun YamlAreaWithDock(
                 selectedTabId = dock.selectedTab(surface = surface),
                 onSelectTab = { tabId -> dock.selectTab(surface = surface, tabId = tabId) },
                 expanded = expanded,
-                onToggleExpanded = { dock.toggleExpanded(surface = surface) },
+                onToggleExpanded = { dock.toggleExpanded(surface = surface, windowIsShort = windowIsShort) },
+                fileName = if (staleNotice == null) fileName else "$fileName (last valid)",
                 onCopy = { copyToClipboard(text = yaml) },
             )
         },
@@ -92,7 +95,6 @@ internal fun YamlAreaWithDock(
 @Suppress("LongParameterList")
 @Composable
 private fun yamlDockTabs(
-    fileName: String,
     yaml: String,
     editorType: YamlEditorType,
     highlight: IntRange?,
@@ -103,7 +105,7 @@ private fun yamlDockTabs(
 ): List<DockTab> = buildList {
     add(
         element = fileDockTab(
-            title = if (staleNotice == null) fileName else "$fileName (last valid)",
+            title = "Preview",
             text = yaml,
             annotate = { text -> annotateYaml(text = text, editorType = editorType) },
             highlights = highlight

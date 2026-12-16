@@ -4,6 +4,7 @@ import ruleengine.core.domain.OperatorNames
 import ruleengine.core.domain.dto.field.FieldType
 import ruleengine.core.domain.dto.field.isStructure
 import ruleengine.evaluator.compiled.DslFunctions
+import ruleengine.evaluator.compiled.FunctionResultKind
 import ui.builder.model.catalog.CatalogFieldInfo
 
 /**
@@ -89,6 +90,14 @@ object OperatorOptions {
 
     /** Every function name the DSL accepts — for highlighting and completion, not for pickers. */
     val ALL_FUNCTIONS: List<String> = DslFunctions.allNames()
+
+    /**
+     * The functions that answer true or false (`every`, `any`, `isPresent`, …): a row `f(…) == true` is written
+     * and shown bare, as the author wrote it — the parser reads both spellings to the same AST (G9).
+     */
+    val PREDICATE_FUNCTIONS: Set<String> = ALL_FUNCTIONS
+        .filter { name -> DslFunctions.resultKindOf(name = name) == FunctionResultKind.BOOLEAN }
+        .toSet()
 
     /** Arithmetic operators available in a calculation, in display order. */
     val ARITHMETIC_OPERATORS: List<String> = listOf("+", "-", "*", "/")

@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
 # Jackson 3 series - prefer the latest compatible 3.x release. You can update this to a newer patch version if available.
 jackson2 = "2.22"
@@ -32,8 +32,8 @@ jackson = [
 jreleaser = "org.jreleaser:1.27.0"
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
-kotlin-dokka = "org.jetbrains.dokka:2.3.0"
-jetbrains-compose = "org.jetbrains.compose:1.12.2"
+kotlin-dokka = "org.jetbrains.dokka:2.3.1"
+jetbrains-compose = "org.jetbrains.compose:1.13.0"
 jetbrains-compose-kotlin-plugin = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-detekt = "dev.detekt:2.0.0-alpha.6"
+detekt = "dev.detekt:2.0.0-alpha.8"
 version-catalog-update = "nl.littlerobots.version-catalog-update:1.1.2"

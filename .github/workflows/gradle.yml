@@ -31,11 +31,16 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
+    # Some UI flow tests open a real window (the expanded diagram), so the UI build needs a display:
+    # xvfb-run gives it a virtual one. It is preinstalled on most runner images; installed if missing.
+    - name: Install a virtual display
+      run: command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+
     - name: Build with Gradle
-      run: ./gradlew build -x test
+      run: xvfb-run -a ./gradlew build -x test
 
     - name: Execute tests
-      run: ./gradlew test allTests --continue
+      run: xvfb-run -a ./gradlew test allTests --continue
 
     # A separate Gradle build; its tests run in a headless IntelliJ, which Gradle downloads first.
     - name: Execute IntelliJ plugin tests and detekt

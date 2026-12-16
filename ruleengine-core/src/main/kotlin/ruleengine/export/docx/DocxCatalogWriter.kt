@@ -109,8 +109,8 @@ object DocxCatalogWriter {
                 DocxXml.paragraph(
                     style = "Normal",
                     text = "Some rules also say what happens when they do not match. Those rules " +
-                        "contribute an outcome either way — the one listed under \"Then\" when the rule " +
-                        "matches, the one under \"Otherwise\" when it does not.",
+                        """contribute an outcome either way — the one listed under "Then" when the rule """ +
+                        """matches, the one under "Otherwise" when it does not.""",
                 )
             )
         }

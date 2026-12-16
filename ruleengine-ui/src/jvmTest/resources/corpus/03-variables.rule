@@ -1,0 +1,94 @@
+# Corpus: variables written with set and add, and read with $.
+
+rule "c-set-values" {
+  description "Publishes values for the rules below."
+
+  when
+    count(orders) > 0
+
+  then
+    set maxTotal = 900.00
+    set shopName = "corner"
+    set rush = true
+    set orderTotal = sum(orders.gross)
+    set tierName = customer.tier
+    set minQty = 2
+    set why = "too-large"
+}
+
+rule "c-read-variables" {
+  when
+    gross <= $maxTotal
+    and $orderTotal > 0
+    and $tierName == "gold"
+
+  then
+    mark "within-limit"
+}
+
+rule "c-add-literal" {
+  when
+    not $topics contains "refund"
+    and count(refunds) > 0
+
+  then
+    label "refund"
+    add "refund" to topics
+}
+
+rule "c-add-variable" {
+  when
+    $rush == true
+
+  then
+    add $shopName to topics
+}
+
+rule "c-list-contains" {
+  when
+    $topics contains "refund"
+
+  then
+    topics $topics
+}
+
+rule "c-variable-arguments" {
+  when
+    gross > $maxTotal
+
+  then
+    reason $why
+    mark $why
+}
+
+rule "c-branch-assignments" {
+  when
+    gross > 100
+
+  then
+    set sizeClass = "big"
+
+  else
+    set sizeClass = "small"
+
+  not_exists
+    set sizeClass = "unknown"
+}
+
+rule "c-variable-in-filter" {
+  when
+    count(orders[qty >= $minQty]) > 0
+
+  then
+    label "bulk"
+}
+
+rule "c-list-variable-reads" {
+  when
+    $topics contains "Refund" ignoreCase
+    and count(orders[status in $topics]) > 0
+    and default($orderTotal, 0) / sum(orders.gross) < 0.05
+
+  then
+    label "refund-heavy"
+}

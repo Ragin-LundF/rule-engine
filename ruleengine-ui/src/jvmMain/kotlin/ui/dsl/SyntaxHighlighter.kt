@@ -9,6 +9,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import ruleengine.core.domain.FieldPathResolver
 import ruleengine.core.domain.OperatorNames
 import ruleengine.core.domain.dto.action.ActionSchema
+import ruleengine.core.domain.dto.field.FieldDefinition
+import ruleengine.core.domain.dto.field.FieldId
 import ruleengine.core.domain.dto.field.FieldSchema
 import ruleengine.core.errors.Severity
 import ruleengine.core.errors.ValidationDiagnostic
@@ -20,7 +22,6 @@ import ui.AccentRed
 import ui.ColorAction
 import ui.ColorField
 import ui.ColorKeyword
-import ui.ColorLogic
 import ui.ColorNumber
 import ui.ColorOp
 import ui.ColorString
@@ -52,6 +53,14 @@ private val DSL_NAMED_OPS = setOf(
 // read, and the aggregate picker's shorter list is a presentation choice that does not apply here.
 private val DSL_FUNCTIONS = OperatorOptions.ALL_FUNCTIONS.toSet()
 
+/** Every field name at any depth: the lexer emits one identifier per path segment, so each must be known alone. */
+private fun memberNamesOf(fields: Map<FieldId, FieldDefinition>): List<String> {
+    return fields.flatMap { (id, definition) -> listOf(id.value) + memberNamesOf(fields = definition.fields) }
+}
+
+private val KEYWORD_WEIGHT = FontWeight(650)
+private val FIELD_STYLE get() = SpanStyle(color = ColorField, fontWeight = FontWeight(550))
+
 /** The names a token can be recognised as, which depend on the loaded schema rather than the DSL. */
 private class KnownNames(val fields: Set<String?>, val actions: Set<String>)
 
@@ -74,6 +83,7 @@ fun annotateRule(
                 field.alias?.takeIf { it.isNotBlank() }?.let { add(it) }
             }
             schema?.let { loaded ->
+                addAll(memberNamesOf(fields = loaded.fields))
                 addAll(FieldPathResolver.scalarPaths(schema = loaded).keys.map { it.value })
                 addAll(loaded.aliasTargets.map { it.alias })
             }
@@ -141,18 +151,18 @@ private fun AnnotatedString.Builder.styleTokens(
 ) {
     val lineStarts = lineStartOffsetsOf(text = text)
     // Partial or invalid text during editing: the failure is ignored, see above.
-    runCatching {
-        Lexer(input = text).tokenize()
-            .takeWhile { it.type != TokenType.EOF }
-            .forEach { tok ->
-                styleToken(
-                    tok = tok,
-                    text = text,
-                    lineStarts = lineStarts,
-                    commentRanges = commentRanges,
-                    known = known,
-                )
-            }
+    val _ = runCatching {
+        val tokens = Lexer(input = text).tokenize().takeWhile { it.type != TokenType.EOF }
+        tokens.forEachIndexed { index, tok ->
+            styleToken(
+                tok = tok,
+                text = text,
+                lineStarts = lineStarts,
+                commentRanges = commentRanges,
+                known = known,
+                role = IdentifierRole.of(previous = tokens.getOrNull(index - 1), next = tokens.getOrNull(index + 1)),
+            )
+        }
     }
 }
 
@@ -162,6 +172,7 @@ private fun AnnotatedString.Builder.styleToken(
     lineStarts: List<Int>,
     commentRanges: List<IntRange>,
     known: KnownNames,
+    role: IdentifierRole,
 ) {
     val start = absOffset(lineStarts = lineStarts, textLength = text.length, line = tok.line, col = tok.col)
     val end = if (tok.type == TokenType.STRING) {
@@ -171,7 +182,7 @@ private fun AnnotatedString.Builder.styleToken(
     }
     if (start !in 0..<end) return
     if (commentRanges.any { start in it }) return // inside comment – skip
-    val style = tokenStyle(tok = tok, known = known) ?: return
+    val style = tokenStyle(tok = tok, known = known, role = role) ?: return
     addStyle(style, start, end)
 }
 
@@ -195,7 +206,7 @@ private fun stringLiteralEnd(text: String, openingQuote: Int): Int {
 }
 
 /** The colour for one token, or null for token types that are left as-is. */
-private fun tokenStyle(tok: Token, known: KnownNames): SpanStyle? {
+private fun tokenStyle(tok: Token, known: KnownNames, role: IdentifierRole): SpanStyle? {
     return when (tok.type) {
         TokenType.STRING -> SpanStyle(color = ColorString)
         TokenType.NUMBER -> SpanStyle(color = ColorNumber)
@@ -212,25 +223,33 @@ private fun tokenStyle(tok: Token, known: KnownNames): SpanStyle? {
         TokenType.LT, TokenType.LTE,
         -> SpanStyle(color = ColorOp)
 
-        TokenType.IDENT -> identifierStyle(word = tok.text, known = known)
+        TokenType.IDENT -> identifierStyle(word = tok.text, known = known, role = role)
 
         else -> null
     }
 }
 
 /**
- * The colour for a bare word.
+ * The colour for an identifier.
  *
  * Order matters: the DSL's own vocabulary wins over schema names, so a field unluckily called `and`
- * still reads as the logic keyword it will be parsed as.
+ * still reads as the logic keyword it will be parsed as. Where the neighbours settle what a word is,
+ * they win over the name: `x.count` is a field and `count(` a function, whatever else `count` is called.
  */
-private fun identifierStyle(word: String, known: KnownNames): SpanStyle {
+private fun identifierStyle(word: String, known: KnownNames, role: IdentifierRole): SpanStyle {
     return when {
-        word in DSL_STRUCTURE -> SpanStyle(color = ColorKeyword, fontWeight = FontWeight.SemiBold)
-        word in DSL_LOGIC -> SpanStyle(color = ColorLogic, fontWeight = FontWeight.Medium)
-        word in DSL_BOOL -> SpanStyle(color = ColorNumber)
+        role == IdentifierRole.JOIN_ALIAS -> FIELD_STYLE
+        role == IdentifierRole.PATH -> if (word in known.fields) FIELD_STYLE else SpanStyle(color = TextPrimary)
+        word in DSL_STRUCTURE || word in DSL_LOGIC || word in DSL_BOOL || word.startsWith('$') ->
+            SpanStyle(color = ColorKeyword, fontWeight = KEYWORD_WEIGHT)
         word.all { it in OP_CHARS } -> SpanStyle(color = ColorOp)
-        word in known.fields -> SpanStyle(color = ColorField)
+        else -> nameStyle(word = word, known = known, role = role)
+    }
+}
+
+private fun nameStyle(word: String, known: KnownNames, role: IdentifierRole): SpanStyle {
+    return when {
+        word in known.fields && role != IdentifierRole.CALL -> FIELD_STYLE
         word in DSL_NAMED_OPS -> SpanStyle(color = ColorOp)
         word in DSL_FUNCTIONS -> SpanStyle(color = ColorOp, fontWeight = FontWeight.Medium)
         word in known.actions -> SpanStyle(color = ColorAction)

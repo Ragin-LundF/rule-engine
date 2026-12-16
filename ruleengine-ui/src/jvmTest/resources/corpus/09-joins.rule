@@ -1,0 +1,68 @@
+# Corpus: joinByKey in every form the Builder edits visually — no part of these joins is code only.
+
+rule "c-join-filtered-count" {
+  description "The web sold more than the store in enough positive months."
+
+  when
+    count(joinByKey("monthKey", online: ledger.sales.web.byMonth.net, counter: ledger.sales.store.byMonth.net)[online > counter and online > 0]) > 1
+
+  then
+    mark "web-lead"
+}
+
+rule "c-join-two-copies" {
+  when
+    count(joinByKey("monthKey", online: ledger.sales.web.byMonth.net, counter: ledger.sales.store.byMonth.net)[monthKey in ledger.closedMonths and abs(counter) > online]) <= count(joinByKey("monthKey", online: ledger.sales.web.byMonth.net, counter: ledger.sales.store.byMonth.net)[monthKey in ledger.closedMonths]) * 0.5
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-join-optional-and-filtered-inputs" {
+  when
+    count(joinByKey("monthKey", online: ledger.sales.web.byMonth[monthKey in ledger.auditedMonths].net, optional counter: orEmpty(ledger.sales.store.byMonth).net, phone: ledger.sales.phone.byMonth.net)[online + phone > counter]) >= 2
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-join-sorted-and-sliced" {
+  when
+    sum(take(sortBy(joinByKey("monthKey", online: ledger.sales.web.byMonth.net, counter: ledger.sales.store.byMonth.net), "online", desc), 3).counter) > 100
+
+  then
+    set shopNet = sum(joinByKey("monthKey", online: ledger.sales.web.byMonth.net, counter: ledger.sales.store.byMonth.net).online)
+    mark "monthly-check"
+}
+
+rule "c-join-or-and-not-filter" {
+  when
+    count(joinByKey("monthKey", online: ledger.sales.web.byMonth.net, counter: ledger.sales.store.byMonth.net)[(online > counter or counter > 100) and not monthKey in ledger.closedMonths]) > 0
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-join-optional-first-input" {
+  when
+    count(joinByKey("monthKey", optional online: orEmpty(ledger.sales.web.byMonth).net, counter: ledger.sales.store.byMonth.net)[online > counter]) > 0
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-join-last-months" {
+  when
+    sum(takeLast(joinByKey("monthKey", online: ledger.sales.web.byMonth.net, counter: ledger.sales.store.byMonth.net), 2).online) > 0
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-join-inside-a-filter" {
+  when
+    count(orders[count(joinByKey("monthKey", online: ledger.sales.web.byMonth.net, counter: ledger.sales.store.byMonth.net)[online > counter]) > qty]) > 0
+
+  then
+    mark "monthly-check"
+}

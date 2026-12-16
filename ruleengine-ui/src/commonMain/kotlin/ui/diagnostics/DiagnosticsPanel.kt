@@ -29,8 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ruleengine.core.errors.Severity
 import ui.AccentGreen
 import ui.AccentOrange
@@ -40,8 +38,12 @@ import ui.BorderColor
 import ui.PrimaryBlue
 import ui.TextMuted
 import ui.TextPrimary
+import ui.components.accentRail
 import ui.diagnostics.model.QuickFix
 import ui.diagnostics.model.UiDiagnosticWithFix
+import ui.theme.PanelType
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 
 /**
  * Enhanced diagnostics list with quick-fix buttons.
@@ -68,10 +70,10 @@ fun DiagnosticsPanel(
     LazyColumn(
         modifier = modifier
             .fillMaxWidth()
-            .height(160.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .height(PanelDimens.DIAGNOSTICS_LIST_HEIGHT)
+            .clip(RoundedCornerShape(PanelDimens.RADIUS_6))
             .background(Bg)
-            .border(1.dp, BorderColor, RoundedCornerShape(6.dp)),
+            .border(ControlDimens.BORDER, BorderColor, RoundedCornerShape(PanelDimens.RADIUS_6)),
     ) {
         items(diagnostics) { diagnostic ->
             DiagnosticRow(diagnostic = diagnostic, onRowClick = onRowClick, onApplyFix = onApplyFix)
@@ -91,17 +93,17 @@ private fun DiagnosticsEmptyState(emptyText: String, modifier: Modifier = Modifi
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(130.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .height(PanelDimens.DIAGNOSTICS_DETAIL_HEIGHT)
+            .clip(RoundedCornerShape(PanelDimens.RADIUS_6))
             .background(Bg)
-            .border(1.dp, BorderColor, RoundedCornerShape(6.dp))
-            .padding(14.dp),
+            .border(ControlDimens.BORDER, BorderColor, RoundedCornerShape(PanelDimens.RADIUS_6))
+            .padding(PanelDimens.SPACE_14),
     ) {
         Text(
             text = emptyText,
             style = TextStyle(
                 fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
+                fontSize = PanelType.DIAGNOSTIC_TEXT,
                 color = if (emptyText.startsWith("No diagnostics")) TextMuted else AccentGreen,
             ),
         )
@@ -142,19 +144,20 @@ private fun DiagnosticRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(rowBg)
+            .accentRail(color = dotColor, shape = RoundedCornerShape(size = PanelDimens.SPACE_0))
             .clickable { onRowClick(diagnostic) }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = PanelDimens.SPACE_12, vertical = PanelDimens.SPACE_7),
+        verticalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_2),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_8),
         ) {
-            Box(Modifier.size(7.dp).background(dotColor, CircleShape))
+            Box(Modifier.size(PanelDimens.DIAGNOSTIC_DOT).background(dotColor, CircleShape))
             Text(
                 text = diagnostic.message,
                 style = TextStyle(
-                    fontSize = 12.sp,
+                    fontSize = PanelType.DIAGNOSTIC_TEXT,
                     fontFamily = FontFamily.Monospace,
                     color = TextPrimary,
                 ),
@@ -176,9 +179,9 @@ private fun DiagnosticRow(
         val fix = diagnostic.quickFix
         if (hint != null || fix is QuickFix.ReplaceToken) {
             Row(
-                modifier = Modifier.padding(start = 15.dp),
+                modifier = Modifier.padding(start = PanelDimens.DIAGNOSTIC_DETAIL_INDENT),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_8),
             ) {
                 if (hint != null) {
                     Text(
@@ -198,10 +201,10 @@ private fun DiagnosticRow(
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = PrimaryBlue,
                         ),
-                        modifier = Modifier.height(24.dp),
+                        modifier = Modifier.height(PanelDimens.DIAGNOSTIC_ACTION_HEIGHT),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            horizontal = 6.dp,
-                            vertical = 0.dp,
+                            horizontal = PanelDimens.SPACE_6,
+                            vertical = PanelDimens.SPACE_0,
                         ),
                     ) {
                         Text(
@@ -213,5 +216,5 @@ private fun DiagnosticRow(
             }
         }
     }
-    Divider(color = BorderColor.copy(alpha = 0.4f), thickness = 0.5.dp)
+    Divider(color = BorderColor.copy(alpha = 0.4f), thickness = PanelDimens.HAIRLINE)
 }

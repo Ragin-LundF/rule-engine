@@ -11,8 +11,8 @@ enum class RuleMode {
      * A mode rather than a flag inside [BUILDER] so that which canvas the author was last on survives
      * the same way every other mode choice does. It deliberately has no tab of its own: the two
      * canvases show one rule and share one Inspector, so switching between them is a *subordinate*
-     * switch beside the tabs — `AreaHeader(subTabs = …)` — and not a row of tabs that change what the
-     * centre panel *is*. While the board is showing, the strip still marks the Visual tab.
+     * switch at the end of the trail (`ContextBar`) and not a row of tabs that change what the centre
+     * panel *is*. While the board is showing, the strip still marks the Visual tab.
      */
     BOARD,
     CODE,

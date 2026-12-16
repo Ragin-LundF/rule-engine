@@ -4,6 +4,7 @@ import ui.builder.model.BuilderConditionNode
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathStep
 import ui.builder.model.BuilderRule
+import ui.builder.model.LiteralKind
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.mutable.MutableBuilderCondition
 import ui.builder.model.mutable.MutableConditionNode
@@ -170,6 +171,47 @@ class RowFormTest {
     }
 
     @Test
+    fun `promote then demote keeps a text that reads as a number quoted`() {
+        val state = stateWith(
+            node = BuilderConditionNode.Condition(
+                nodeId = "cond-1",
+                field = "code",
+                operator = "equals",
+                value = "100",
+                valueKind = LiteralKind.TEXT,
+            ),
+        )
+        val leaf = assertIs<MutableConditionNode.Leaf>(value = state.conditionNodes.first())
+        val promoted = RowForm.toComparison(condition = leaf.inner)
+        state.replaceNode(id = "cond-1", replacement = MutableConditionNode.ComparisonLeaf(inner = promoted))
+        assertEquals(expected = """code == "100"""", actual = whenText(state = state))
+
+        RowForm.normalizeRow(state = state, rowId = "cond-1")
+        assertEquals(expected = """code == "100"""", actual = whenText(state = state))
+    }
+
+    /** A read kind holds only for the text it was read with; a typed value is guessed, as before. */
+    @Test
+    fun `a typed value drops the kind it was read with`() {
+        val state = stateWith(
+            node = BuilderConditionNode.Condition(
+                nodeId = "cond-1",
+                field = "code",
+                operator = "equals",
+                value = "100",
+                valueKind = LiteralKind.TEXT,
+            ),
+        )
+        val leaf = assertIs<MutableConditionNode.Leaf>(value = state.conditionNodes.first())
+
+        leaf.inner.value = "200"
+        assertEquals(expected = "code equals 200", actual = whenText(state = state))
+
+        leaf.inner.value = "100"
+        assertEquals(expected = """code equals "100"""", actual = whenText(state = state))
+    }
+
+    @Test
     fun `a dotted field survives promotion as separate path segments`() {
         val promoted = RowForm.toComparison(
             condition = condition(field = "existingLoans.lender.hub", operator = "==", value = "HAM"),
@@ -190,6 +232,28 @@ class RowFormTest {
         assertEquals(expected = listOf("de", "at", "ch"), actual = right.items)
     }
 
+    @Test
+    fun `read list item kinds survive promotion, an editor copy and demotion`() {
+        val read = MutableBuilderCondition(
+            id = "cond-1",
+            field = "code",
+            operator = "in",
+            value = "",
+            listItems = listOf("100", "200"),
+            listItemKinds = listOf(LiteralKind.TEXT, LiteralKind.TEXT),
+        )
+        val promoted = RowForm.toComparison(condition = read)
+        val list = assertIs<BuilderOperand.ListLiteral>(value = promoted.right)
+        // What the list editor does on "×" and "+ value": copy with new items, nothing else.
+        promoted.right = list.copy(items = list.items.drop(n = 1) + "300")
+
+        assertEquals(expected = "[\"200\", 300]", actual = OperandText.toDsl(operand = promoted.right))
+        assertEquals(
+            expected = "code in [\"200\", 300]",
+            actual = BuilderToRuleDsl.renderConditionLine(cond = RowForm.toSimple(comparison = promoted)),
+        )
+    }
+
     // ── demotion, and when it must not happen ─────────────────────────────────
 
     @Test
@@ -202,7 +266,7 @@ class RowFormTest {
                     path = listOf(BuilderPathStep(name = "invoices")),
                 ),
                 operator = ">",
-                right = BuilderOperand.Literal(text = "2", numeric = true),
+                right = BuilderOperand.Literal(text = "2", kind = LiteralKind.NUMBER),
             ),
         )
         assertFalse(actual = RowForm.normalizeRow(state = state, rowId = "cmp-1"))
@@ -232,7 +296,7 @@ class RowFormTest {
                     ),
                 ),
                 operator = ">",
-                right = BuilderOperand.Literal(text = "0", numeric = true),
+                right = BuilderOperand.Literal(text = "0", kind = LiteralKind.NUMBER),
             ),
         )
         assertFalse(actual = RowForm.normalizeRow(state = state, rowId = "cmp-1"))
@@ -245,7 +309,7 @@ class RowFormTest {
                 nodeId = "cmp-1",
                 left = ui.builder.model.pathOperand(dotted = "\$debtToIncomeRatio"),
                 operator = ">",
-                right = BuilderOperand.Literal(text = "0.4", numeric = true),
+                right = BuilderOperand.Literal(text = "0.4", kind = LiteralKind.NUMBER),
             ),
         )
         assertFalse(actual = RowForm.normalizeRow(state = state, rowId = "cmp-1"))
@@ -259,7 +323,7 @@ class RowFormTest {
                 nodeId = "cmp-1",
                 left = ui.builder.model.pathOperand(dotted = "amount"),
                 operator = ">=",
-                right = BuilderOperand.Literal(text = "300", numeric = true),
+                right = BuilderOperand.Literal(text = "300", kind = LiteralKind.NUMBER),
             ),
         )
         assertTrue(actual = RowForm.normalizeRow(state = state, rowId = "cmp-1"))
@@ -293,7 +357,7 @@ class RowFormTest {
                         nodeId = "cmp-9",
                         left = ui.builder.model.pathOperand(dotted = "amount"),
                         operator = ">=",
-                        right = BuilderOperand.Literal(text = "300", numeric = true),
+                        right = BuilderOperand.Literal(text = "300", kind = LiteralKind.NUMBER),
                     ),
                 ),
             ),
@@ -313,6 +377,17 @@ class RowFormTest {
         assertTrue(actual = RowForm.isComputed(operand = BuilderOperand.Call(function = "abs", args = emptyList())))
         assertTrue(actual = RowForm.isComputed(operand = BuilderOperand.Calc(terms = emptyList())))
         assertFalse(actual = RowForm.isComputed(operand = ui.builder.model.pathOperand(dotted = "amount")))
-        assertFalse(actual = RowForm.isComputed(operand = BuilderOperand.Literal(text = "1", numeric = true)))
+        assertFalse(
+            actual = RowForm.isComputed(operand = BuilderOperand.Literal(text = "1", kind = LiteralKind.NUMBER)),
+        )
+    }
+
+    @Test
+    fun `a typed value that is not a canonical number stays quoted on promotion`() {
+        listOf("10.", "1e5", "Infinity").forEach { typed ->
+            val comparison = RowForm.toComparison(condition = condition(field = "note", operator = "==", value = typed))
+
+            assertEquals(expected = "\"$typed\"", actual = OperandText.toDsl(operand = comparison.right))
+        }
     }
 }

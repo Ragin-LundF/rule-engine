@@ -15,6 +15,7 @@ import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathStep
 import ui.builder.model.BuilderRule
 import ui.builder.model.BuilderTerm
+import ui.builder.model.LiteralKind
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.catalog.CatalogFieldInfo
 import ui.builder.model.mutable.BuilderEditorState
@@ -151,7 +152,7 @@ class InspectorEditRoundTripTest {
                             ),
                         ),
                         operator = ">",
-                        right = BuilderOperand.Literal(text = "1000", numeric = true),
+                        right = BuilderOperand.Literal(text = "1000", kind = LiteralKind.NUMBER),
                     ),
                 ),
                 actions = listOf(
@@ -229,7 +230,7 @@ class InspectorEditRoundTripTest {
                             ),
                         ),
                         operator = ">",
-                        right = BuilderOperand.Literal(text = "100", numeric = true),
+                        right = BuilderOperand.Literal(text = "100", kind = LiteralKind.NUMBER),
                     ),
                 ),
                 actions = listOf(

@@ -3,28 +3,30 @@ package ui.components.header
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
-import androidx.compose.material.DropdownMenuItem
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import ui.BgElevated
-import ui.BgHover
 import ui.BorderColor
-import ui.PrimaryBlue
 import ui.TextMuted
 import ui.TextPrimary
-import ui.TextSecondary
+import ui.components.ButtonLabel
+import ui.components.WorkbenchButton
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.SurfaceDimens
 
 /**
- * The one dropdown surface the bars share.
+ * The one dropdown surface the bars share: a `.box` (paper, 1 dp line, 10 dp corners).
  *
  * There were four copies of this `DropdownMenu` styling — the entry picker, the rule-file menu, the
  * diagram-view picker and the export button — and they had already drifted in corner radius. A menu
@@ -36,17 +38,22 @@ fun HeaderMenu(
     onDismissRequest: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val shape = RoundedCornerShape(size = CanvasDimens.BOX_RADIUS)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = Modifier
             .background(color = BgElevated)
-            .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 8.dp)),
+            .border(width = ControlDimens.BORDER, color = BorderColor, shape = shape)
+            .padding(horizontal = SurfaceDimens.MENU_PADDING_H),
         content = content,
     )
 }
 
-/** One row of a [HeaderMenu]; the selected one is marked the way the mode tabs mark theirs. */
+/**
+ * One row of a [HeaderMenu]: a full-width bordered `fill left` button (`menu()` drops the default `flat`);
+ * the selected one is switched on the way the mode tabs mark theirs.
+ */
 @Composable
 fun HeaderMenuItem(
     label: String,
@@ -54,40 +61,36 @@ fun HeaderMenuItem(
     selected: Boolean = false,
     enabled: Boolean = true,
 ) {
-    DropdownMenuItem(
+    WorkbenchButton(
         onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { this.selected = selected },
+        restColor = TextPrimary,
         enabled = enabled,
-        modifier = Modifier.background(
-            color = if (selected) BgHover else Color.Transparent,
-            shape = RoundedCornerShape(size = 6.dp),
-        ),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.body2,
-            color = when {
-                !enabled -> TextSecondary
-                selected -> PrimaryBlue
-                else -> TextPrimary
-            },
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
+        on = selected,
+        alignment = Alignment.Start,
+    ) { color ->
+        ButtonLabel(text = label, color = color)
     }
 }
 
-/** A quiet caption above a group of items — what the group is, not what it does. */
+/** A quiet caption above a group of items — what the group is, not what it does. Aligned with the labels. */
 @Composable
 fun HeaderMenuSection(title: String) {
     Text(
         text = title.uppercase(),
-        style = MaterialTheme.typography.overline,
+        style = WorkbenchType.cap,
         color = TextMuted,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.padding(
+            horizontal = ControlDimens.CONTROL_PADDING_H + ControlDimens.BORDER,
+            vertical = ControlDimens.LINK_PADDING_V,
+        ),
     )
 }
 
 /** The line between two groups of items. */
 @Composable
 fun HeaderMenuDivider() {
-    Divider(color = BorderColor, thickness = 1.dp)
+    Divider(color = BorderColor, thickness = ControlDimens.BORDER)
 }

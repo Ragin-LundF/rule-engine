@@ -155,7 +155,7 @@ class BuilderEditorStateTest {
         assertEquals(expected = 1, actual = state.conditionNodes.size)
         assertIs<MutableConditionNode.Group>(state.conditionNodes[0])
 
-        state.ungroup(id = "grp-test")
+        state.conditionNodes.ungroup(id = "grp-test")
 
         assertEquals(expected = 2, actual = state.conditionNodes.size)
         assertIs<MutableConditionNode.Leaf>(state.conditionNodes[0])
@@ -167,7 +167,7 @@ class BuilderEditorStateTest {
     @Test
     fun `ungroup preserves joins on promoted children`() {
         val state = builderStateWithGroup()
-        state.ungroup(id = "grp-test")
+        state.conditionNodes.ungroup(id = "grp-test")
         assertEquals(expected = "", actual = state.conditionNodes[0].joinToPrevious)
         assertEquals(expected = "and", actual = state.conditionNodes[1].joinToPrevious)
     }

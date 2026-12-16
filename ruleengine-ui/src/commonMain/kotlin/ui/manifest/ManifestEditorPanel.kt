@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,14 +17,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import ui.TextSecondary
 import ui.components.SectionTitle
 import ui.components.ToolbarButton
+import ui.editor.PlainYamlField
 import ui.editor.YamlEditorPane
 import ui.manifest.canvas.ManifestCanvas
 import ui.manifest.model.ManifestEditorState
+import ui.manifest.model.ManifestRuleFileModel
+import ui.theme.dimens.PanelDimens
 import ui.workbench.model.mode.ManifestMode
 
 /**
@@ -58,7 +59,10 @@ fun ManifestEditorPanel(
     /** Whether a manifest-relative path resolves to a file on disk. */
     exists: (String) -> Boolean = { true },
     /** What each rule file of the active entry publishes and reads, by manifest-relative path. */
-    variableFlow: Map<String, RuleFileFlow> = emptyMap(),
+    variableFlow: List<RuleFileFlow> = emptyList(),
+    ruleFiles: List<ManifestRuleFileModel> = emptyList(),
+    onOpenRuleFile: (String) -> Unit = {},
+    onOpenRule: (relativePath: String, ruleId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     /**
      * The YAML surface for the text tab.
@@ -72,12 +76,7 @@ fun ManifestEditorPanel(
         onValueChange: (TextFieldValue) -> Unit,
         modifier: Modifier,
     ) -> Unit = { value, onValueChange, fieldModifier ->
-        OutlinedTextField(
-            value = value.text,
-            onValueChange = { text -> onValueChange(TextFieldValue(text = text)) },
-            modifier = fieldModifier,
-            textStyle = MaterialTheme.typography.body2,
-        )
+        PlainYamlField(value = value, onValueChange = onValueChange, modifier = fieldModifier)
     },
 ) {
     var yamlText by remember { mutableStateOf(toYaml(state)) }
@@ -107,12 +106,13 @@ fun ManifestEditorPanel(
     }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxSize().padding(PanelDimens.SPACE_16),
+        verticalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_12),
     ) {
         when (mode) {
             ManifestMode.BUILDER -> BuilderModeBody(
                 state = state,
+                onStateChange = onStateChange,
                 activeEntryId = activeEntryId,
                 manifestSelected = manifestSelected,
                 fieldTypes = fieldTypes,
@@ -124,6 +124,9 @@ fun ManifestEditorPanel(
                 onOpenActions = onOpenActions,
                 exists = exists,
                 variableFlow = variableFlow,
+                ruleFiles = ruleFiles,
+                onOpenRuleFile = onOpenRuleFile,
+                onOpenRule = onOpenRule,
             )
 
             ManifestMode.YAML -> YamlManifestEditor(
@@ -146,6 +149,7 @@ private const val YAML_PARSE_DELAY_MS = 500L
 @Composable
 private fun BuilderModeBody(
     state: ManifestEditorState,
+    onStateChange: (ManifestEditorState) -> Unit,
     activeEntryId: String?,
     manifestSelected: Boolean,
     fieldTypes: Map<String, String>?,
@@ -156,14 +160,18 @@ private fun BuilderModeBody(
     onOpenSchema: () -> Unit,
     onOpenActions: () -> Unit,
     exists: (String) -> Boolean,
-    variableFlow: Map<String, RuleFileFlow>,
+    variableFlow: List<RuleFileFlow>,
+    ruleFiles: List<ManifestRuleFileModel>,
+    onOpenRuleFile: (String) -> Unit,
+    onOpenRule: (String, String) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(space = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_8),
     ) {
         ManifestCanvas(
             state = state,
+            onStateChange = onStateChange,
             modifier = Modifier.fillMaxWidth().weight(weight = 1f),
             activeEntryId = activeEntryId,
             selected = manifestSelected,
@@ -174,8 +182,11 @@ private fun BuilderModeBody(
             exists = exists,
             fieldTypes = fieldTypes,
             variableFlow = variableFlow,
+            ruleFiles = ruleFiles,
+            onOpenRuleFile = onOpenRuleFile,
+            onOpenRule = onOpenRule,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(space = 6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_6)) {
             ToolbarButton(label = "+ Add entry", onClick = onAddEntry)
             if (state.entries.size > 1 && activeEntryId != null) {
                 ToolbarButton(label = "Remove entry…", onClick = { onRemoveEntry(activeEntryId) })
@@ -233,7 +244,7 @@ private fun YamlManifestEditor(
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_8),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -189,7 +189,10 @@ class NotExistsBranchIntegrationTest {
     @Test
     fun `an or whose other side holds is decided, not undecided`() {
         val match = evaluate(
-            rules = branchedRule(condition = "amount >= 1000\n    or country == \"DE\""),
+            rules = branchedRule(condition = """
+                amount >= 1000
+                    or country == "DE"
+            """.trimIndent()),
             "country" to "DE",
         ).matches.single()
 
@@ -199,7 +202,10 @@ class NotExistsBranchIntegrationTest {
     @Test
     fun `an and whose other side is false is decided, not undecided`() {
         val match = evaluate(
-            rules = branchedRule(condition = "amount >= 1000\n    and country == \"FR\""),
+            rules = branchedRule(condition = """
+                amount >= 1000
+                    and country == "FR"
+            """.trimIndent()),
             "country" to "DE",
         ).matches.single()
 
@@ -209,7 +215,10 @@ class NotExistsBranchIntegrationTest {
     @Test
     fun `an and with nothing false and an undecided side is undecided`() {
         val match = evaluate(
-            rules = branchedRule(condition = "amount >= 1000\n    and country == \"DE\""),
+            rules = branchedRule(condition = """
+                amount >= 1000
+                    and country == "DE"
+            """.trimIndent()),
             "country" to "DE",
         ).matches.single()
 

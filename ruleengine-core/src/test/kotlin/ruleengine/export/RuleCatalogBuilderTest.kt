@@ -94,7 +94,7 @@ class RuleCatalogBuilderTest {
         val rule = rule(id = "premium-service-promise")
 
         assertEquals(
-            expected = "shipment.customer.tier equals \"gold\" and shipment.service contains \"express\"",
+            expected = """shipment.customer.tier equals "gold" and shipment.service contains "express"""",
             actual = rule.technicalCondition,
         )
 

@@ -8,58 +8,76 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import ruleengine.core.domain.dto.RuleBranch
 import ruleengine.dsl.ast.ValueExpressionRenderer
 import ruleengine.dsl.ast.rule.ActionAst
 import ruleengine.dsl.ast.rule.RuleAst
 import ui.diagrams.model.OutcomeSource
-import ui.diagrams.render.DiagramChip
+import ui.diagrams.model.flow.FlowEdgeModel
+import ui.diagrams.model.flow.FlowModel
+import ui.diagrams.model.flow.FlowNodeKind
 import ui.diagrams.render.DiagramConditionLine
 import ui.diagrams.render.DiagramIdentifier
 import ui.diagrams.render.DiagramNote
 import ui.diagrams.render.DiagramPlaceholderContent
-import ui.util.Plurals
+import ui.diagrams.render.flow.FlowBounds
+import ui.diagrams.render.flow.FlowColumn
+import ui.diagrams.render.flow.FlowNetwork
+import ui.diagrams.render.flow.FlowNodeCard
+import ui.diagrams.render.flow.FlowNodeText
+import ui.diagrams.render.flow.FlowPaths
+import ui.diagrams.render.flow.FlowSelection
+import ui.diagrams.render.flow.MapIntro
+import ui.diagrams.render.flow.flowNode
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 
 /**
- * Rules grouped by what they produce instead of by the file they live in.
+ * Rules grouped by what they produce instead of by the file they live in: every rule on the left, every
+ * value it can decide on the right, a curve for each pair.
  *
- * Two layers are drawn and they are not the same thing, which is the point of the view:
- *
- * - The **family** heading is a reading aid with no runtime meaning — action name plus the
- *   `:`-separated prefix of the value, so `assessment:transit` reads as one decision.
- * - Each **bucket** row keys on the *whole* first argument. `assessment:transit:green` and
- *   `assessment:transit:red` are therefore separate buckets, and those rules never compete for the
- *   same value however much the family heading suggests they do.
+ * Each outcome node keys on the *whole* first argument. `assessment:transit:green` and
+ * `assessment:transit:red` are therefore separate nodes, and those rules never compete for the same
+ * value however much a shared prefix suggests they do.
  *
  * That distinction is worth the extra layer, because the question the view answers is "which rules can
- * decide the same thing". A bucket holding several rules is where a record can pick up the same output
- * twice, or where two rules disagree about one decision; a bucket holding one rule cannot. Reading it
+ * decide the same thing". A node reached by several rules is where a record can pick up the same output
+ * twice, or where two rules disagree about one decision; a node reached by one rule cannot. Reading it
  * off the file layout is impossible, which is why this view exists.
  *
  * **Every branch counts.** An `else` or `not_exists` outcome is as real as a `then` one — the rule
  * produces it, just under a different verdict — so leaving them out made the central claim wrong: a
- * bucket could say "1 rule decides this" while another rule's `else` decided it too. Entries from a
- * non-`then` branch carry its name; an unlabelled entry is a `then`, which is the common case and reads
- * better without a badge on every row.
+ * node could say "1 rule decides this" while another rule's `else` decided it too. Each origin is tagged
+ * with its branch.
  *
- * A rule appearing twice in one bucket through two of its own branches is **not** competition: exactly
- * one branch of a rule ever runs. So the counts here are over distinct rules, not over entries.
+ * A rule appearing twice at one node through two of its own branches is **not** competition: exactly
+ * one branch of a rule ever runs. So the counts here are over distinct rules, not over entries — and a
+ * rule id that two files both declare is one rule, counted once.
  */
 @Composable
-internal fun OutcomeMapDiagram(rules: List<RuleAst>) {
-    val families = groupByFamily(rules = rules)
-    val ungrouped = rules.filter { rule -> outcomeSourcesOf(rule = rule).none { source -> source.hasKey() } }
+internal fun OutcomeMapDiagram(
+    rules: List<RuleAst>,
+    chosenRuleId: String? = null,
+    onOpenRule: ((ruleId: String) -> Unit)? = null,
+) {
+    val map = remember(rules) { outcomeMapOf(rules = rules) }
+    var selected by remember(map) { mutableStateOf<String?>(value = null) }
 
-    if (families.isEmpty() && ungrouped.isEmpty()) {
-        Box(modifier = Modifier.fillMaxWidth().padding(all = 48.dp), contentAlignment = Alignment.Center) {
+    if (map.buckets.isEmpty() && map.ungrouped.isEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(all = PanelDimens.SPACE_48),
+            contentAlignment = Alignment.Center,
+        ) {
             DiagramPlaceholderContent(
                 headline = "No outcomes to group",
                 hint = "Rules need at least one action with a literal first argument",
@@ -68,105 +86,116 @@ internal fun OutcomeMapDiagram(rules: List<RuleAst>) {
         return
     }
 
+    val lit = selected?.let { id -> FlowPaths.connected(edges = map.edges, startIds = setOf(id)) }
+    val selection = FlowSelection(
+        selected = selected,
+        lit = lit,
+        onSelect = { id -> selected = if (selected == id) null else id },
+    )
+    val visibleRules = map.grouped.filter { rule -> lit == null || FlowModel.ruleId(id = rule.id) in lit }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(space = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_20),
     ) {
-        families.forEach { (family, buckets) ->
-            FamilySection(family = family, buckets = buckets)
-        }
-        if (ungrouped.isNotEmpty()) {
-            UngroupedSection(rules = ungrouped)
-        }
-    }
-}
-
-@Composable
-private fun FamilySection(family: String, buckets: Map<String, List<OutcomeSource>>) {
-    val ruleCount = buckets.values.flatten().distinctBy { source -> source.rule.id }.size
-    // Every bucket holding one rule while the family holds several is exactly the shape that looks
-    // like competition and is not, so it gets called out rather than left for the reader to infer.
-    // Counted over distinct rules: a rule reaching one bucket from two of its own branches decides that
-    // value once, because only one branch runs.
-    val exclusive = ruleCount > 1 && buckets.values.all { bucket -> bucket.distinctRuleCount() == 1 }
-
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space = 8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DiagramIdentifier(text = family, color = LabelActions, fontSize = 13, weight = FontWeight.SemiBold)
-            DiagramNote(
-                text = "${buckets.size} bucket${Plurals.suffix(count = buckets.size)} · " +
-                    "$ruleCount rule${Plurals.suffix(count = ruleCount)}",
-            )
-            if (exclusive) {
-                DiagramChip(
-                    text = "mutually exclusive — one rule per value",
-                    textColor = LabelOp,
+        if (map.buckets.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_10)) {
+                MapIntro(
+                    selectedLabel = selected?.substringAfter(delimiter = ':'),
+                    onClear = { selected = null },
+                    openRuleId = visibleRules.singleOrNull()?.id,
+                    onOpenRule = onOpenRule,
                 )
-            }
-        }
-        buckets.forEach { (key, bucketSources) ->
-            BucketRow(bucketKey = key, sources = bucketSources)
-        }
-    }
-}
-
-@Composable
-private fun BucketRow(bucketKey: String, sources: List<OutcomeSource>) {
-    val ruleCount = sources.distinctRuleCount()
-    val competing = ruleCount > 1
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 6.dp))
-            .background(color = NodeBgCondition)
-            .border(width = 1.dp, color = BorderCondition, shape = RoundedCornerShape(size = 6.dp))
-            .padding(all = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(space = 14.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(
-            modifier = Modifier.width(width = 260.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 3.dp),
-        ) {
-            DiagramIdentifier(text = bucketKey, color = LabelValue)
-            DiagramNote(
-                text = if (competing) {
-                    // Every matching rule fires, so a record can pick this value up more than once.
-                    "$ruleCount rules can decide this"
-                } else {
-                    "1 rule decides this"
-                },
-                color = if (competing) LabelOp else TextDesc.copy(alpha = 0.7f),
-            )
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(space = 5.dp),
-        ) {
-            sources.forEach { source ->
-                Column(verticalArrangement = Arrangement.spacedBy(space = 2.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DiagramIdentifier(text = source.rule.id, color = LabelRule)
-                        // Only for a branch that is not the obvious one. A badge on every row would
-                        // cost more attention than it pays back, since most outcomes are `then`.
-                        branchLabel(branch = source.branch)?.let { label ->
-                            DiagramChip(text = label, textColor = LabelOp)
-                        }
+                FlowNetwork(edges = map.edges, lit = lit, columnCount = 2) { bounds ->
+                    FlowColumn(title = "RULE", count = map.grouped.size, modifier = Modifier.weight(weight = 1f)) {
+                        RuleNodes(map = map, chosenRuleId = chosenRuleId, bounds = bounds, selection = selection)
                     }
-                    DiagramConditionLine(
-                        text = ValueExpressionRenderer.renderExpression(expr = source.rule.condition),
-                    )
+                    FlowColumn(
+                        title = "OUTCOMES BY VALUE",
+                        count = map.buckets.size,
+                        modifier = Modifier.weight(weight = 1f),
+                    ) {
+                        BucketNodes(map = map, bounds = bounds, selection = selection)
+                    }
                 }
             }
         }
+        if (map.ungrouped.isNotEmpty()) {
+            UngroupedSection(rules = map.ungrouped)
+        }
+    }
+}
+
+/** What the map draws, computed once per rule set. */
+internal class OutcomeMap(
+    val all: List<RuleAst>,
+    val grouped: List<RuleAst>,
+    val ungrouped: List<RuleAst>,
+    val buckets: Map<String, List<OutcomeSource>>,
+) {
+    val edges: List<FlowEdgeModel> = buckets.flatMap { (key, sources) ->
+        sources.distinctBy { source -> source.rule.id }.map { source ->
+            FlowEdgeModel(from = FlowModel.ruleId(id = source.rule.id), to = FlowModel.familyId(family = key))
+        }
+    }
+}
+
+internal fun outcomeMapOf(rules: List<RuleAst>): OutcomeMap {
+    val distinct = rules.distinctBy { rule -> rule.id }
+    val buckets = groupByFamily(rules = distinct).values.flatMap { family -> family.entries }
+        .associate { (key, sources) -> key to sources }
+    val (grouped, ungrouped) = distinct.partition { rule ->
+        outcomeSourcesOf(rule = rule).any { source -> source.hasKey() }
+    }
+    return OutcomeMap(all = distinct, grouped = grouped, ungrouped = ungrouped, buckets = buckets)
+}
+
+@Composable
+private fun RuleNodes(map: OutcomeMap, chosenRuleId: String?, bounds: FlowBounds, selection: FlowSelection) {
+    map.grouped.forEach { rule ->
+        val id = FlowModel.ruleId(id = rule.id)
+        FlowNodeCard(
+            title = rule.id,
+            titleColor = LabelRule,
+            description = selection.describe(base = "Rule ${rule.id}", id = id),
+            kind = if (rule.id == chosenRuleId) FlowNodeKind.CURRENT_RULE else FlowNodeKind.PLAIN,
+            selected = selection.isSelected(id = id),
+            dimmed = selection.isDimmed(id = id),
+            onClick = { selection.onSelect(id) },
+            modifier = Modifier.flowNode(bounds = bounds, id = id),
+            text = FlowNodeText(
+                eyebrow = "Rule ${ruleNumber(map = map, ruleId = rule.id)}",
+                notes = listOfNotNull(rule.description?.takeIf { it.isNotBlank() }?.let { it to TextDesc }),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun BucketNodes(map: OutcomeMap, bounds: FlowBounds, selection: FlowSelection) {
+    map.buckets.forEach { (key, sources) ->
+        val id = FlowModel.familyId(family = key)
+        val ruleCount = sources.distinctRuleCount()
+        val competing = ruleCount > 1
+        // Every matching rule fires, so a record can pick this value up more than once.
+        val verdict = if (competing) "$ruleCount rules can decide this" else "1 rule decides this"
+        FlowNodeCard(
+            title = key,
+            titleColor = LabelActionName,
+            description = selection.describe(base = "Outcome $key, $verdict", id = id),
+            kind = FlowNodeKind.PLAIN,
+            selected = selection.isSelected(id = id),
+            dimmed = selection.isDimmed(id = id),
+            onClick = { selection.onSelect(id) },
+            modifier = Modifier.flowNode(bounds = bounds, id = id),
+            text = FlowNodeText(
+                notes = listOf(verdict to if (competing) LabelOp else TextDesc),
+                tags = sources.map { source ->
+                    val number = ruleNumber(map = map, ruleId = source.rule.id)
+                    "$number · ${branchName(branch = source.branch)}"
+                }.distinct(),
+            ),
+        )
     }
 }
 
@@ -177,9 +206,12 @@ private fun BucketRow(bucketKey: String, sources: List<OutcomeSource>) {
  */
 @Composable
 private fun UngroupedSection(rules: List<RuleAst>) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space = 8.dp)) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_8),
+    ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_10),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DiagramIdentifier(text = "not groupable", color = TextDesc, fontSize = 13, weight = FontWeight.SemiBold)
@@ -189,16 +221,34 @@ private fun UngroupedSection(rules: List<RuleAst>) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shape = RoundedCornerShape(size = 6.dp))
+                    .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_6))
                     .background(color = NodeBgCondition)
-                    .border(width = 1.dp, color = BorderCondition, shape = RoundedCornerShape(size = 6.dp))
-                    .padding(all = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(space = 2.dp),
+                    .border(
+                        width = ControlDimens.BORDER,
+                        color = BorderCondition,
+                        shape = RoundedCornerShape(size = PanelDimens.RADIUS_6),
+                    )
+                    .padding(all = PanelDimens.SPACE_10),
+                verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_2),
             ) {
                 DiagramIdentifier(text = rule.id, color = LabelRule)
                 DiagramConditionLine(text = ValueExpressionRenderer.renderExpression(expr = rule.condition))
             }
         }
+    }
+}
+
+/** The rule's place in the whole entry, as the other diagram views number it, not among the grouped ones. */
+private fun ruleNumber(map: OutcomeMap, ruleId: String): String {
+    val position = map.all.indexOfFirst { rule -> rule.id == ruleId } + 1
+    return position.toString().padStart(length = 2, padChar = '0')
+}
+
+private fun branchName(branch: RuleBranch): String {
+    return when (branch) {
+        RuleBranch.THEN -> "then"
+        RuleBranch.ELSE -> "else"
+        RuleBranch.NOT_EXISTS -> "not_exists"
     }
 }
 
@@ -255,13 +305,4 @@ internal fun OutcomeSource.hasKey(): Boolean {
 /** Distinct rules, not entries: two branches of one rule are alternatives, not competitors. */
 internal fun List<OutcomeSource>.distinctRuleCount(): Int {
     return distinctBy { source -> source.rule.id }.size
-}
-
-/** The badge text for a branch, or null for `then`, which needs none. */
-private fun branchLabel(branch: RuleBranch): String? {
-    return when (branch) {
-        RuleBranch.THEN -> null
-        RuleBranch.ELSE -> "else"
-        RuleBranch.NOT_EXISTS -> "not_exists"
-    }
 }

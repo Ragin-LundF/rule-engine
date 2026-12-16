@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import ui.actions.ActionEditorPanel
 import ui.actions.model.ActionEditorState
+import ui.editor.PlainYamlField
 import ui.editor.yaml.YamlModelSync
 import ui.workbench.model.mode.ActionMode
 
@@ -20,18 +21,14 @@ fun ActionsAreaScreen(
     onInspectAction: ((name: String) -> Unit)? = null,
     selectedActionName: String? = null,
     emittedBy: Map<String, Int> = emptyMap(),
+    unparsableFile: String? = null,
     onMessage: (String) -> Unit = {},
     yamlEditor: @Composable (
         value: TextFieldValue,
         onValueChange: (TextFieldValue) -> Unit,
         modifier: Modifier,
     ) -> Unit = { value, onValueChange, fieldModifier ->
-        androidx.compose.material.OutlinedTextField(
-            value = value.text,
-            onValueChange = { onValueChange(TextFieldValue(text = it)) },
-            modifier = fieldModifier,
-            textStyle = androidx.compose.material.MaterialTheme.typography.body2,
-        )
+        PlainYamlField(value = value, onValueChange = onValueChange, modifier = fieldModifier)
     },
 ) {
     ActionEditorPanel(
@@ -41,6 +38,7 @@ fun ActionsAreaScreen(
         onInspectAction = onInspectAction,
         selectedActionName = selectedActionName,
         emittedBy = emittedBy,
+        unparsableFile = unparsableFile,
         onMessage = onMessage,
         yamlEditor = yamlEditor,
     )

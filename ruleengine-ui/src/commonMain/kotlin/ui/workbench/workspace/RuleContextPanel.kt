@@ -1,42 +1,37 @@
 package ui.workbench.workspace
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
+import androidx.compose.material.Divider
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ui.TextPrimary
-import ui.TextSecondary
-import ui.components.PrimaryButton
-import ui.components.SecondaryButton
-import ui.components.SectionDivider
-import ui.components.TinyButton
-import ui.components.rotateVertically
-import ui.tester.TestInputField
+import ui.BorderColor
+import ui.components.ConfirmDialog
+import ui.tester.model.SimulationOutcome
 import ui.tester.model.TestInputState
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.ShellDimens
 import ui.workbench.model.workspace.ContextScope
+import ui.workbench.model.workspace.EarlierVariable
 
 /**
- * The context column: the data the rule is being tried against, what it does with it, and what can be
- * named at the current selection.
+ * The context column (C-20): the record the rule is tried against with the last run's answer, and what can
+ * be named at the current selection.
  *
  * It answers the questions the editor does not — "what will this do to a real record" and "what can I
  * write here" — so the author never has to leave the row to find out. It is not an editing surface: the
- * editor is under the row. The width is fixed by the shell; everything in here wraps or truncates
- * inside it.
+ * editor is under the row. The shell gives it `ResponsiveDimens.asideWidth` of the window; everything in
+ * here wraps or truncates inside it.
+ *
+ * [refusal] is a run started here that did not get as far as an answer; it is explained in a dialog until
+ * [onDismissRefusal].
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
@@ -49,81 +44,99 @@ fun RuleContextPanel(
     scope: ContextScope,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
+    runsWholeEntry: Boolean,
+    refusal: SimulationOutcome?,
+    onDismissRefusal: () -> Unit,
+    onViewTrace: () -> Unit,
+    onOpenSchema: () -> Unit,
+    onOpenProducer: (EarlierVariable) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (!expanded) {
-        CollapsedContext(onToggleExpanded = onToggleExpanded, modifier = modifier)
-        return
-    }
+    // D-7: a hidden column leaves no strip; the app bar's Inspector toggle opens it again.
+    if (!expanded) return
     Column(
         modifier = modifier
             .fillMaxSize()
             .testTag(tag = WorkspaceLayout.CONTEXT_TAG)
             .verticalScroll(state = rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(space = 8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ContextTitle(text = "Test with a record", modifier = Modifier.weight(weight = 1f))
-            TinyButton(text = "⟩", onClick = onToggleExpanded)
-        }
-        TestInputField(state = testInput, onJsonChange = onJsonChange, height = RECORD_HEIGHT)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(space = 8.dp, alignment = Alignment.End),
-        ) {
-            SecondaryButton(text = "Load JSON…", onClick = onLoadJson)
-            PrimaryButton(
-                text = if (testInput.isRunning) "Running…" else "Run",
-                enabled = !testInput.isRunning && testInput.inputJson.isNotBlank(),
-                onClick = onRun,
+        ContextSection {
+            TestRecordSection(
+                ruleId = ruleId,
+                testInput = testInput,
+                onJsonChange = onJsonChange,
+                onRun = onRun,
+                onLoadJson = onLoadJson,
+                onClose = onToggleExpanded,
+                runsWholeEntry = runsWholeEntry,
+                onViewTrace = onViewTrace,
             )
         }
-
-        SectionDivider()
-        RuleOutcomeSection(ruleId = ruleId, outcome = testInput.outcome)
-
-        SectionDivider()
-        ScopeSection(scope = scope)
-
-        SectionDivider()
-        KeysSection()
+        Divider(color = BorderColor, thickness = ControlDimens.BORDER)
+        ContextSection {
+            ScopeSection(scope = scope, onOpenSchema = onOpenSchema, onOpenProducer = onOpenProducer)
+        }
     }
-}
-
-/** The heading every section of the column starts with. */
-@Suppress("FunctionNaming")
-@Composable
-internal fun ContextTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.subtitle2.copy(fontWeight = FontWeight.SemiBold),
-        color = TextPrimary,
-        modifier = modifier,
-    )
-}
-
-/** The folded column: a strip that opens it again. */
-@Suppress("FunctionNaming")
-@Composable
-private fun CollapsedContext(onToggleExpanded: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag(tag = WorkspaceLayout.CONTEXT_TAG)
-            .clickable(onClick = onToggleExpanded),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        TinyButton(text = "⟨", onClick = onToggleExpanded, modifier = Modifier.padding(top = 6.dp))
-        Text(
-            text = "CONTEXT",
-            style = MaterialTheme.typography.caption.copy(letterSpacing = 1.5.sp),
-            color = TextSecondary,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(top = 16.dp).rotateVertically(),
+    refusal?.let { outcome ->
+        RefusalDialog(
+            outcome = outcome,
+            onDismiss = onDismissRefusal,
+            onLoadJson = onLoadJson,
+            onViewTrace = onViewTrace,
         )
     }
 }
 
-/** Tall enough for a small record without pushing the outcome below the fold at 720 px. */
-private val RECORD_HEIGHT = 140.dp
+/** `aside .section { padding: 16px }`; the column draws the dividers between sections. */
+@Suppress("FunctionNaming")
+@Composable
+private fun ContextSection(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(all = ShellDimens.ASIDE_SECTION_PADDING),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+        content = content,
+    )
+}
+
+/**
+ * "Invalid JSON" or "Run unavailable" with the reason. The answers are the next step each one needs: another
+ * record, or the full report in Test.
+ */
+@Suppress("FunctionNaming")
+@Composable
+private fun RefusalDialog(
+    outcome: SimulationOutcome,
+    onDismiss: () -> Unit,
+    onLoadJson: () -> Unit,
+    onViewTrace: () -> Unit,
+) {
+    val invalidJson = outcome as? SimulationOutcome.InvalidJson
+    val refused = outcome as? SimulationOutcome.ValidationFailed
+    when {
+        invalidJson != null -> ConfirmDialog(
+            title = "Invalid JSON",
+            message = invalidJson.reason,
+            confirmLabel = "Load JSON…",
+            onConfirm = {
+                onDismiss()
+                onLoadJson()
+            },
+            onDismiss = onDismiss,
+            dismissLabel = "Close",
+        )
+
+        refused != null -> ConfirmDialog(
+            title = "Run unavailable",
+            message = refused.reason,
+            confirmLabel = "View test & trace",
+            onConfirm = {
+                onDismiss()
+                onViewTrace()
+            },
+            onDismiss = onDismiss,
+            dismissLabel = "Close",
+        )
+    }
+}

@@ -1,23 +1,27 @@
 package ui.dock
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import ui.components.PanelSplitter
-import ui.components.THICKNESS
+import androidx.compose.ui.unit.IntOffset
+import ui.theme.LocalWindowSize
+import ui.theme.dimens.DockDimens
+import ui.theme.dimens.PanelDimens
+import ui.theme.dimens.ResponsiveDimens
 
 /**
  * A canvas with a resizable reference dock beneath it.
@@ -29,10 +33,11 @@ import ui.components.THICKNESS
  * the bottom of the window. A shell-level dock would also span under the icon rail and the Inspector,
  * when what it previews is the centre panel's own file.
  *
- * **Two clamps, and only one is remembered.** [dockHeight] is what the reader asked for and is what
- * gets persisted. What is rendered is that capped by whatever is left once the canvas keeps
- * [MIN_CANVAS_HEIGHT] — so shrinking the window borrows height from the dock and growing it again gives
- * the height back, rather than a small window quietly overwriting a preference set on a large one.
+ * **Two clamps, and only one is remembered.** [dockHeight] is the preview's height, the bar not counted. It is
+ * what the reader asked for and is what gets persisted. What is rendered is that capped by whatever is left
+ * once the canvas keeps [MIN_CANVAS_HEIGHT], and by the viewport cap (34 % of the window) — so shrinking the
+ * window borrows height from the dock and growing it again gives the height back, rather than a small window
+ * quietly overwriting a preference set on a large one.
  * The cap travels out through [onDockResize] as `available`, so a drag cannot run past a limit the
  * layout is already enforcing and leave the grip stranded away from the edge it is moving.
  */
@@ -49,14 +54,19 @@ fun CanvasDockScaffold(
      * that silently refuses to move is worse than no grip at all.
      */
     onDockResize: ((delta: Dp, available: Dp) -> Unit)? = null,
-    /** Double-clicking the grip goes back to the default height. */
+    /** Double-clicking the grip, or Enter / Home on it, goes back to the default height. */
     onDockResetHeight: (() -> Unit)? = null,
+    /** A long-expression rule keeps the canvas for its sources: the preview cap drops to 22 % of a short window. */
+    longExpression: Boolean = false,
     dock: @Composable () -> Unit,
     canvas: @Composable () -> Unit,
 ) {
+    val cap = ResponsiveDimens.dockMaxHeight(window = LocalWindowSize.current, longExpression = longExpression)
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val ceiling = (maxHeight - MIN_CANVAS_HEIGHT - COLLAPSED_DOCK_HEIGHT - THICKNESS)
-            .coerceAtLeast(minimumValue = 0.dp)
+        // The preview's own height: the bar and its border are on top of it.
+        val ceiling = (maxHeight - MIN_CANVAS_HEIGHT - DockDimens.COLLAPSED_HEIGHT)
+            .coerceAtLeast(minimumValue = PanelDimens.SPACE_0)
+            .coerceAtMost(maximumValue = cap)
         val requested = dockHeight.coerceAtMost(maximumValue = ceiling)
 
         // Animated except while dragging, exactly as the right panel is: animating a drag leaves the
@@ -64,38 +74,45 @@ fun CanvasDockScaffold(
         var dragging by remember { mutableStateOf(value = false) }
         val animated by animateDpAsState(targetValue = requested)
         val effective = if (dragging) requested else animated
+        var dockHeightPx by remember { mutableStateOf(value = 0) }
 
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxWidth().weight(weight = 1f)) {
                 canvas()
             }
-            if (expanded && onDockResize != null) {
-                PanelSplitter(
-                    orientation = Orientation.Vertical,
-                    onDrag = { delta -> onDockResize(delta, ceiling) },
-                    onDraggingChange = { active -> dragging = active },
-                    onReset = onDockResetHeight,
-                )
+            // The dock is its bar plus a preview of exactly [effective]; collapsed, the bar alone.
+            Box(modifier = Modifier.fillMaxWidth().onSizeChanged { size -> dockHeightPx = size.height }) {
+                CompositionLocalProvider(LocalDockPreviewHeight provides effective) {
+                    dock()
+                }
             }
-            Box(
-                modifier = if (expanded) {
-                    Modifier.fillMaxWidth().height(height = effective)
-                } else {
-                    // Collapsed: the dock is its own header and nothing more, so it takes the height
-                    // it needs rather than a height someone chose.
-                    Modifier.fillMaxWidth()
-                },
-            ) {
-                dock()
-            }
+        }
+        if (expanded && onDockResize != null) {
+            // Over the dock's top border, half in the canvas (`.grip`). A child outside its parent's bounds
+            // gets no pointer events, so the grip is laid over the whole scaffold instead of inside the dock.
+            ResizeGrip(
+                name = GRIP_NAME,
+                tooltip = GRIP_TOOLTIP,
+                onResize = { delta -> onDockResize(delta, ceiling) },
+                onDraggingChange = { active -> dragging = active },
+                onReset = onDockResetHeight,
+                modifier = Modifier
+                    .align(alignment = Alignment.BottomStart)
+                    .offset {
+                        val straddle = (DockDimens.GRIP_HEIGHT + DockDimens.GRIP_OFFSET).roundToPx()
+                        IntOffset(x = 0, y = -dockHeightPx + straddle)
+                    },
+            )
         }
     }
 }
 
+internal const val GRIP_NAME = "Resize dock"
+private const val GRIP_TOOLTIP = "Drag or press Up / Down to resize · double-click or Enter to reset"
+
 /**
  * The least the canvas may be squeezed to.
  *
- * Mirrors `BoardCanvas`'s own floor, which is private to that package. Below this the canvas stops
- * being the work and the dock stops being reference material.
+ * Below this the canvas stops being the work and the dock stops being reference material.
  */
-internal val MIN_CANVAS_HEIGHT: Dp = 170.dp
+internal val MIN_CANVAS_HEIGHT: Dp = PanelDimens.MIN_CANVAS_HEIGHT

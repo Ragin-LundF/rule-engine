@@ -10,17 +10,17 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import ruleengine.core.errors.Severity
-import ui.AccentGreen
 import ui.AccentOrange
 import ui.AccentRed
 import ui.TextSecondary
+import ui.components.PrimaryButton
 import ui.components.SectionTitle
 import ui.components.StatusBadge
+import ui.theme.dimens.ControlDimens
 import ui.workbench.model.UiDiagnostic
 import ui.workbench.model.catalog.CatalogRule
-import ui.workbench.model.catalog.CatalogRuleStatus
+import ui.workbench.model.catalog.tone
 
 /**
  * Inspector for a selected parsed rule.
@@ -42,11 +42,13 @@ fun RuleInspector(
      * buffer's errors as its own.
      */
     diagnostics: List<UiDiagnostic> = emptyList(),
+    /** Opens the rule in Visual; null hides the button. */
+    onEditInVisual: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.padding(horizontal = ControlDimens.PAD, vertical = ControlDimens.COL_GAP),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP),
     ) {
         SectionTitle(text = "RULE")
         Text(
@@ -68,11 +70,7 @@ fun RuleInspector(
             )
             StatusBadge(
                 label = rule.status.label,
-                color = when (rule.status) {
-                    CatalogRuleStatus.VALID -> AccentGreen
-                    CatalogRuleStatus.INVALID -> AccentRed
-                    CatalogRuleStatus.DRAFT -> AccentOrange
-                },
+                tone = rule.status.tone(),
             )
         }
 
@@ -99,6 +97,9 @@ fun RuleInspector(
         }
 
         RuleDiagnostics(diagnostics = diagnostics)
+        if (onEditInVisual != null) {
+            PrimaryButton(text = "Edit in Visual", onClick = onEditInVisual)
+        }
     }
 }
 

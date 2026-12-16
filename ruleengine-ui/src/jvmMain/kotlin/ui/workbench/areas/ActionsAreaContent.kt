@@ -10,6 +10,7 @@ import ruleengine.schema.ActionSchemaLoader
 import ui.actions.ActionIssues
 import ui.actions.ActionSchemaYamlBridge
 import ui.actions.hasValidationIssues
+import ui.actions.model.withNewAction
 import ui.components.ModeTabs
 import ui.components.header.AreaHeader
 import ui.components.header.model.ActionEmphasis
@@ -54,10 +55,14 @@ fun ActionsAreaContent(
     selectedActionName: String? = null,
     /** How many loaded rules emit each action. */
     emittedBy: Map<String, Int> = emptyMap(),
+    /** A rule file that does not parse: emitters are unknown, so no action is removed. */
+    unparsableFile: String? = null,
     onMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     /** Shows one action in the right-hand Inspector; null hides the per-row button. */
     onInspectAction: ((name: String) -> Unit)? = null,
+    /** A check's subject chosen in the dock: a jump, unlike a row click. */
+    onSelectCheck: ((name: String) -> Unit)?,
 ) {
     val yaml = state.actionSchemaText.value
     YamlAreaWithDock(
@@ -68,7 +73,7 @@ fun ActionsAreaContent(
         editorType = YamlEditorType.ACTION_SCHEMA,
         highlight = selectedActionName?.let { name -> actionRange(yaml = yaml, name = name) },
         issues = ActionIssues.of(state = state.actionEditor.state) + unusedActionNotes(emittedBy = emittedBy),
-        onSelectIssue = onInspectAction,
+        onSelectIssue = onSelectCheck,
         usagesContent = outcomeMap(rules = expandedDiagramRules),
         staleNotice = if (state.parsedActionSchema.value == null && yaml.isNotBlank()) {
             "This is the last action schema that parsed. Fix the rows below and it will catch up."
@@ -95,6 +100,7 @@ fun ActionsAreaContent(
             onInspectAction = onInspectAction,
             selectedActionName = selectedActionName,
             emittedBy = emittedBy,
+            unparsableFile = unparsableFile,
             onMessage = onMessage,
         )
     }
@@ -111,14 +117,20 @@ private fun ActionsAreaBody(
     onInspectAction: ((name: String) -> Unit)?,
     selectedActionName: String?,
     emittedBy: Map<String, Int>,
+    unparsableFile: String?,
     onMessage: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         ActionsAreaHeader(
-            state = state,
             workspace = workspace,
             mode = mode,
             onSelectMode = onSelectMode,
+            onAddAction = {
+                val added = state.actionEditor.state.withNewAction()
+                state.actionEditor.state = added
+                onInspectAction?.invoke(added.actions.last().name)
+            },
+            addActionRefusal = addRefusal(mode = mode, isReadOnly = state.actionEditor.state.isReadOnly),
         )
         ActionsAreaScreen(
             sync = state.actionEditor,
@@ -127,6 +139,7 @@ private fun ActionsAreaBody(
             onInspectAction = onInspectAction,
             selectedActionName = selectedActionName,
             emittedBy = emittedBy,
+            unparsableFile = unparsableFile,
             onMessage = onMessage,
             yamlEditor = { value, onValueChange, editorModifier ->
                 YamlEditor(
@@ -154,20 +167,22 @@ private fun ActionsAreaBody(
 
 /** The area's own export, next to the file it exports — the project's copy is in the Save menu. */
 private const val ACTION_EXPORT = "export"
+private const val ACTION_ADD_ACTION = "add-action"
 
 /** The area header — the mirror of the Schema area's. */
 @Suppress("FunctionNaming")
 @Composable
 private fun ActionsAreaHeader(
-    state: RuleEditorState,
     workspace: ProjectWorkspace,
     mode: ActionMode,
     onSelectMode: (ActionMode) -> Unit,
+    onAddAction: () -> Unit,
+    /** Why "+ Action" cannot be pressed right now, or null when it can. */
+    addActionRefusal: String?,
 ) {
     val session = workspace.session.value
     AreaHeader(
         title = "Actions",
-        meta = "${state.actionEditor.state.actions.size} actions",
         binding = linkedFileBinding(
             linkedPath = session?.actionsLink,
             isMissing = session?.missing(kind = ProjectFileKind.ACTIONS) != null,
@@ -194,11 +209,30 @@ private fun ActionsAreaHeader(
                 label = "Save Actions As…",
                 emphasis = ActionEmphasis.OVERFLOW,
             ),
-    ),
+            HeaderAction(
+                id = ACTION_ADD_ACTION,
+                label = "+ Action",
+                emphasis = ActionEmphasis.PRIMARY,
+                enabled = addActionRefusal == null,
+                tooltip = addActionRefusal,
+            ),
+        ),
         onAction = { id ->
-            if (id == ACTION_EXPORT) workspace.exportShared(kind = ProjectFileKind.ACTIONS)
+            when (id) {
+                ACTION_EXPORT -> workspace.exportShared(kind = ProjectFileKind.ACTIONS)
+                ACTION_ADD_ACTION -> onAddAction()
+            }
         },
     )
+}
+
+/** Why "+ Action" is off, or null when it is on — the mirror of the Schema area's rule. */
+private fun addRefusal(mode: ActionMode, isReadOnly: Boolean): String? {
+    return when {
+        mode != ActionMode.VISUAL -> "Switch to Visual to add an action"
+        isReadOnly -> "Read-only actions: add actions in Code"
+        else -> null
+    }
 }
 
 /**

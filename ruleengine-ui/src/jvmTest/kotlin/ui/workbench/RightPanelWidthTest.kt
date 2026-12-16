@@ -1,9 +1,16 @@
 package ui.workbench
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import ui.settings.InMemoryPreferencesFactory
+import ui.theme.dimens.ResponsiveDimens
+import ui.theme.dimens.ShellDimens
 import ui.workbench.model.RuleWorkbenchState
+import java.util.prefs.Preferences
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -20,8 +27,8 @@ class RightPanelWidthTest {
     // is asserted without writing the developer's, or the CI runner's, real preferences node. Written
     // there, a width from one test becomes the next run's startup layout on that machine, and the suite
     // stops meaning the same thing twice.
-    private fun controllerWith(width: Float): Pair<RightPanelController, () -> Float> {
-        val state = mutableStateOf(value = width)
+    private fun controllerWith(width: Float? = null): Pair<RightPanelController, () -> Float?> {
+        val state = mutableStateOf<Float?>(value = width)
         val controller = RightPanelController(
             expanded = mutableStateOf(value = true),
             width = state,
@@ -35,7 +42,7 @@ class RightPanelWidthTest {
 
     @Test
     fun `a width inside the range is taken as given`() {
-        val (controller, read) = controllerWith(width = RightPanelPersistence.DEFAULT_WIDTH)
+        val (controller, read) = controllerWith()
 
         controller.setWidth(value = 420f)
 
@@ -45,7 +52,7 @@ class RightPanelWidthTest {
 
     @Test
     fun `dragging past the maximum stops at the maximum`() {
-        val (controller, read) = controllerWith(width = RightPanelPersistence.DEFAULT_WIDTH)
+        val (controller, read) = controllerWith()
 
         controller.setWidth(value = 5_000f)
 
@@ -54,7 +61,7 @@ class RightPanelWidthTest {
 
     @Test
     fun `dragging past the minimum stops at the minimum`() {
-        val (controller, read) = controllerWith(width = RightPanelPersistence.DEFAULT_WIDTH)
+        val (controller, read) = controllerWith()
 
         controller.setWidth(value = 0f)
 
@@ -63,33 +70,44 @@ class RightPanelWidthTest {
 
     @Test
     fun `a negative width cannot invert the panel`() {
-        val (controller, read) = controllerWith(width = RightPanelPersistence.DEFAULT_WIDTH)
+        val (controller, read) = controllerWith()
 
         controller.setWidth(value = -800f)
 
-        assertTrue(actual = read() > 0f)
         assertEquals(expected = RightPanelPersistence.MIN_WIDTH, actual = read())
     }
 
     @Test
-    fun `the default sits inside the range it is clamped to`() {
-        // A default outside its own bounds would be silently moved on the first launch, which would look
-        // like the panel opening at the wrong size for no reason.
-        assertTrue(
-            actual = RightPanelPersistence.DEFAULT_WIDTH >= RightPanelPersistence.MIN_WIDTH &&
-                RightPanelPersistence.DEFAULT_WIDTH <= RightPanelPersistence.MAX_WIDTH,
-        )
+    fun `the window default sits inside the range a dragged width is clamped to`() {
+        // D-8: until the user drags, the panel is `asideWidth` of the window. A default outside the drag range
+        // would jump on the first drag step, which looks like the handle slipping.
+        listOf(ShellDimens.MIN_WINDOW_WIDTH, 1_280.dp, 1_536.dp, 1_920.dp, 4_000.dp).forEach { width ->
+            val default = ResponsiveDimens.asideWidth(window = DpSize(width = width, height = 900.dp)).value
+            assertTrue(
+                actual = default in RightPanelPersistence.MIN_WIDTH..RightPanelPersistence.MAX_WIDTH,
+                message = "asideWidth at $width is $default, outside the drag range",
+            )
+        }
+    }
+
+    @Test
+    fun `no stored width means the window default`() {
+        InMemoryPreferencesFactory.resetUserRoot()
+
+        assertNull(actual = RightPanelPersistence.loadWidth())
     }
 
     @Test
     fun `a stored width from a wider display is clamped when it is read back`() {
         // Clamped on read as well as on write: a width saved on a large monitor would otherwise leave
         // nothing for the centre panel on a laptop, with the handle off the edge and no way to drag back.
-        val restored = RightPanelPersistence.loadWidth()
+        // The preferences store is the in-memory one of the test JVM (build.gradle).
+        InMemoryPreferencesFactory.resetUserRoot()
+        Preferences.userRoot().node("rule-engine-ui").putFloat("rightPanelWidth", 5_000f)
 
-        assertTrue(
-            actual = restored in RightPanelPersistence.MIN_WIDTH..RightPanelPersistence.MAX_WIDTH,
-            message = "loadWidth returned $restored, outside its own range",
-        )
+        val restored = RightPanelPersistence.loadWidth()
+        InMemoryPreferencesFactory.resetUserRoot()
+
+        assertEquals(expected = RightPanelPersistence.MAX_WIDTH, actual = restored)
     }
 }

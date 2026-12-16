@@ -1,23 +1,30 @@
 package ui.builder.inspector
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import ruleengine.dsl.ast.rule.AssignmentKindAst
+import ui.builder.BuilderToRuleDsl
 import ui.builder.OperandRules
 import ui.builder.OperandText
 import ui.builder.OperatorOptions
+import ui.builder.code.LocalCodeSupport
 import ui.builder.components.dropdown.DropdownSelector
 import ui.builder.components.row.PlainTextField
 import ui.builder.model.BuilderExtraction
+import ui.builder.model.LiteralKind
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.catalog.CatalogActionInfo
 import ui.builder.model.catalog.CatalogFieldInfo
 import ui.builder.model.catalog.scalarPaths
+import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.mutable.MutableBuilderAction
 import ui.builder.model.mutable.MutableBuilderVariable
 import ui.builder.model.selection.SelectionStep
+import ui.components.SecondaryButton
 import ui.components.TinyButton
 
 /** The capture reference an extraction fills in — the `$1` in `extract … label $1`. */
@@ -28,8 +35,9 @@ private const val VARIABLE_STRING_ARG = "variable_string"
 private const val VARIABLE_LIST_ARG = "variable_list"
 
 /**
- * The editor for an action row: which action, its argument typed the way the schema declares it, and
- * the optional `extract` clause that computes the argument from the record.
+ * The editor for an action row: which action, its argument typed the way the schema declares it, the optional
+ * `extract` clause that computes the argument from the record, and "Remove statement". The rule language takes at
+ * most one argument per action (`ThenBlockParser.parseAction`), so there is one argument field.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
@@ -37,8 +45,10 @@ internal fun ActionEditor(
     action: MutableBuilderAction,
     actions: List<CatalogActionInfo>,
     fields: BuilderCatalog,
+    state: BuilderEditorState,
     onEdited: () -> Unit,
     onDrill: (SelectionStep) -> Unit,
+    onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val declared = actions.firstOrNull { it.name == action.name }
@@ -49,6 +59,7 @@ internal fun ActionEditor(
 
         InspectorField(label = "Action", hint = argType) {
             DropdownSelector(
+                label = "Action",
                 selected = action.name,
                 options = actions.map { candidate -> candidate.name },
                 onSelected = { selected ->
@@ -68,7 +79,10 @@ internal fun ActionEditor(
             action = action,
             argType = argType,
             fields = fields,
-            onEdited = onEdited,
+            onEdited = {
+                action.argumentType = declared?.argType
+                onEdited()
+            },
         )
 
         ExtractionSection(
@@ -78,7 +92,34 @@ internal fun ActionEditor(
             onEdited = onEdited,
             onDrill = onDrill,
         )
+
+        RemoveStatement(
+            state = state,
+            id = action.id,
+            remove = { state.removeAction(id = action.id) },
+            onEdited = onEdited,
+            onMessage = onMessage,
+        )
     }
+}
+
+/** A list argument, edited as code and read back as the argument of this very action. */
+@Suppress("FunctionNaming")
+@Composable
+private fun CodeArgumentEditor(action: MutableBuilderAction, onEdited: () -> Unit) {
+    val support = LocalCodeSupport.current
+    CodeTextEditor(
+        text = action.arguments.first(),
+        reason = "This argument is a list, which the argument field cannot hold.",
+        read = { draft -> support.readActionArgument(action.name, draft) },
+        onRead = { value ->
+            if (value != action.arguments.first()) {
+                action.writeCodeArgument(text = value)
+                onEdited()
+            }
+        },
+        label = "Argument",
+    )
 }
 
 /** The argument editor, chosen by the type the action schema declares. */
@@ -90,6 +131,10 @@ private fun ActionArgument(
     fields: BuilderCatalog,
     onEdited: () -> Unit,
 ) {
+    if (action.argumentKind(index = 0) == LiteralKind.RAW) {
+        CodeArgumentEditor(action = action, onEdited = onEdited)
+        return
+    }
     if (argType == "none") {
         InspectorNote(text = "This action declares no argument.")
         return
@@ -128,6 +173,7 @@ private fun ActionArgument(
                     )
                 } else {
                     DropdownSelector(
+                        label = "Argument",
                         selected = current.ifBlank { options.first() },
                         options = options,
                         onSelected = { selected -> write(selected) },
@@ -149,6 +195,37 @@ private fun ActionArgument(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+/**
+ * C-16's end control for a statement: flat danger "Remove statement". A removal that would leave `then` empty is
+ * refused with the reason, as a condition's is.
+ */
+@Suppress("FunctionNaming", "LongParameterList")
+@Composable
+private fun RemoveStatement(
+    state: BuilderEditorState,
+    id: String,
+    remove: () -> Unit,
+    onEdited: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        SecondaryButton(
+            text = "Remove statement",
+            flat = true,
+            danger = true,
+            onClick = {
+                val blocked = state.blockedRemoval(id = id)
+                if (blocked != null) {
+                    onMessage(blocked)
+                } else {
+                    remove()
+                    onEdited()
+                }
+            },
+        )
     }
 }
 
@@ -235,6 +312,7 @@ internal fun ExtractionEditor(
         DslEcho(text = extractionEcho(extraction = extraction))
         InspectorField(label = "Source field", hint = "text only") {
             DropdownSelector(
+                label = "Source field",
                 selected = extraction.sourceField,
                 options = textFieldOptions(fields = fields).ifEmpty { listOf(extraction.sourceField) },
                 onSelected = { selected -> update(extraction.copy(sourceField = selected)) },
@@ -279,8 +357,10 @@ internal fun ExtractionEditor(
 internal fun AssignmentEditor(
     assignment: MutableBuilderVariable,
     fields: BuilderCatalog,
+    state: BuilderEditorState,
     onEdited: () -> Unit,
     onDrill: (SelectionStep) -> Unit,
+    onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -335,6 +415,14 @@ internal fun AssignmentEditor(
             operand = assignment.expression,
             onDrill = { onDrill(SelectionStep.Value) },
         )
+
+        RemoveStatement(
+            state = state,
+            id = assignment.id,
+            remove = { state.removeVariable(id = assignment.id) },
+            onEdited = onEdited,
+            onMessage = onMessage,
+        )
     }
 }
 
@@ -364,10 +452,7 @@ private fun variableOptions(fields: List<CatalogFieldInfo>, wantList: Boolean): 
 }
 
 private fun actionEcho(action: MutableBuilderAction): String {
-    val extraction = action.extraction
-    val prefix = if (extraction == null) "" else extractionEcho(extraction = extraction) + " "
-    val argument = action.arguments.firstOrNull()?.takeIf { it.isNotBlank() }
-    return prefix + action.name + (argument?.let { " $it" } ?: "")
+    return BuilderToRuleDsl.renderAction(action = action)
 }
 
 private fun extractionEcho(extraction: BuilderExtraction): String {

@@ -71,6 +71,8 @@ class NamedOperatorRowTest {
 
             onNodeWithText(text = REASON, substring = true).assertDoesNotExist()
 
+            // C-16: what a side is sits behind "Expression options…".
+            onNodeWithText(text = "Expression options…").performClick()
             onAllNodesWithText(text = "Calculation").onFirst().performClick()
 
             onNodeWithText(text = REASON, substring = true).assertIsDisplayed()

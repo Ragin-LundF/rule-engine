@@ -1,4 +1,7 @@
 package ui.schema.model
+
+import ui.editor.uniqueName
+
 /**
  * Immutable snapshot of the visual schema editor state.
  *
@@ -15,4 +18,13 @@ data class SchemaEditorState(
     companion object {
         val Empty = SchemaEditorState()
     }
+}
+
+/**
+ * This state with [template] appended under the first path no field holds yet, so the new field is
+ * always the last one. A blank template path counts as `field`.
+ */
+fun SchemaEditorState.withNewField(template: EditableField): SchemaEditorState {
+    val path = uniqueName(taken = fields.map { field -> field.path }, base = template.path.ifBlank { "field" })
+    return copy(fields = fields + template.copy(path = path))
 }

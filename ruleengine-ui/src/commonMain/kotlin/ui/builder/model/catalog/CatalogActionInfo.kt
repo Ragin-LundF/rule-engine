@@ -13,4 +13,6 @@ data class CatalogActionInfo(
      * is filling in one argument rather than describing the action.
      */
     val usages: Int = 0,
+    /** Ids of the rules behind [usages], for the Inspector's "Show usages". */
+    val emitters: List<String> = emptyList(),
 )

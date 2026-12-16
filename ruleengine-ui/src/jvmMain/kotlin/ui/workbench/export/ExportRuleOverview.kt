@@ -16,7 +16,7 @@ internal fun exportRuleOverview(state: RuleEditorState, format: RuleOverviewExpo
     runCatching {
         when (val result = RuleOverviewExport.export(state = state, format = format, today = LocalDate.now())) {
             is RuleOverviewExport.Result.Unavailable ->
-                state.setStatus(msg = result.reason, kind = StatusKind.IDLE)
+                state.refuse(msg = result.reason, kind = StatusKind.IDLE)
 
             is RuleOverviewExport.Result.Ready -> {
                 val written = saveBytesToFile(

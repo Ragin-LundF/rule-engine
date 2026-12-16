@@ -131,14 +131,28 @@ class RuleEditorHelpersTest {
     @Test
     fun `only a supported rule is editable`() {
         assertFalse(actual = supported(id = "r").isLocked())
-        assertTrue(actual = BuilderRule.Unsupported(id = "r", reason = "aggregate").isLocked())
+        val rule = BuilderRule.Unsupported(
+            id = "r",
+            reason = "aggregate",
+            reads = emptyList(),
+            writes = emptyList(),
+            ownResolvedReads = emptyList(),
+        )
+        assertTrue(actual = rule.isLocked())
         assertTrue(actual = BuilderRule.None.isLocked())
     }
 
     @Test
     fun `the empty rule has an empty id, which is what marks it as no selection`() {
         assertEquals(expected = "r", actual = supported(id = "r").ruleId())
-        assertEquals(expected = "r", actual = BuilderRule.Unsupported(id = "r", reason = "x").ruleId())
+        val rule = BuilderRule.Unsupported(
+            id = "r",
+            reason = "x",
+            reads = emptyList(),
+            writes = emptyList(),
+            ownResolvedReads = emptyList(),
+        )
+        assertEquals(expected = "r", actual = rule.ruleId())
         assertEquals(expected = "", actual = BuilderRule.None.ruleId())
     }
 
@@ -151,7 +165,15 @@ class RuleEditorHelpersTest {
 
     @Test
     fun `a locked state is never stale, because the builder cannot have edited it`() {
-        val locked = BuilderEditorState.fromBuilderRule(BuilderRule.Unsupported(id = "r", reason = "aggregate"))
+        val locked = BuilderEditorState.fromBuilderRule(
+            rule = BuilderRule.Unsupported(
+                id = "r",
+                reason = "aggregate",
+                reads = emptyList(),
+                writes = emptyList(),
+                ownResolvedReads = emptyList(),
+            ),
+        )
         assertFalse(actual = isBuilderStateStale(existing = locked, currentFullText = ""))
     }
 

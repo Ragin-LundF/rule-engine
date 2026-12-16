@@ -1,5 +1,6 @@
 package ui
 
+import ruleengine.dsl.parser.Parser
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -20,6 +21,98 @@ class RuleBlockReplacementTest {
             flag "hit"
         }
     """.trimIndent()
+
+    @Test
+    fun `replaces a rule with a comment between its header and the opening brace and keeps it above`() {
+        val original = """
+            rule "a" # note
+            {
+              when
+                amount >= 5
+              then
+                flag "hit"
+            }
+        """.trimIndent()
+        val replacement = ruleText(id = "a", condition = """amount >= 10""")
+
+        val result = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
+
+        assertEquals(expected = "# note\n$replacement", actual = result)
+    }
+
+    @Test
+    fun `inner and trailing comments move above the new block once and the rule keeps its meaning`() {
+        val original = """
+            # file note
+            rule "a" {
+              # why the threshold is 5
+              when
+                code == "#5" and amount >= 5   # inline note
+              then
+                flag "hit"
+            }
+        """.trimIndent()
+        val replacement = ruleText(id = "a", condition = """amount >= 10""")
+        val expected = listOf("# file note", "# why the threshold is 5", "# inline note", replacement)
+            .joinToString(separator = "\n")
+
+        val firstEdit = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
+        val secondEdit = replaceRuleDslBlock(fullText = firstEdit, ruleId = "a", newRuleDsl = replacement)
+
+        assertEquals(expected = expected, actual = firstEdit)
+        assertEquals(expected = expected, actual = secondEdit, message = "A second edit must not duplicate comments")
+        assertEquals(
+            expected = Parser(input = replacement).parseRules(),
+            actual = Parser(input = firstEdit).parseRules(),
+        )
+    }
+
+    @Test
+    fun `a hash after an escaped quote stays in the string and CRLF comments move without their carriage return`() {
+        val original = """
+            rule "a" {
+              when
+                code == "a\"#b"   # tail
+              then
+                flag "hit"
+            }
+        """.trimIndent().replace(oldValue = "\n", newValue = "\r\n")
+        val replacement = ruleText(id = "a", condition = """amount >= 10""")
+
+        val result = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
+
+        assertEquals(expected = "# tail\n$replacement", actual = result)
+    }
+
+    @Test
+    fun `kept comments take the indentation of an indented rule header`() {
+        val original = """
+            |  rule "a" {
+            |    # note
+            |    when
+            |      amount >= 5
+            |    then
+            |      flag "hit"
+            |  }
+        """.trimMargin()
+        val replacement = ruleText(id = "a", condition = """amount >= 6""")
+
+        val result = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
+
+        assertEquals(expected = "  # note\n  $replacement", actual = result)
+    }
+
+    /** The generator ends its text with a line break; the file keeps its own, so edits add no blank lines. */
+    @Test
+    fun `repeated edits with generated text keep the line break after the rule as it was`() {
+        val original = ruleText(id = "a", condition = """amount >= 5""") + "\n"
+        val generated = ruleText(id = "a", condition = """amount >= 10""") + "\n"
+
+        val firstEdit = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = generated)
+        val secondEdit = replaceRuleDslBlock(fullText = firstEdit, ruleId = "a", newRuleDsl = generated)
+
+        assertEquals(expected = generated, actual = secondEdit)
+    }
 
     @Test
     fun `replaces a plain rule body`() {
@@ -51,7 +144,7 @@ class RuleBlockReplacementTest {
         val first = ruleText(id = "first", condition = """amount >= 1""")
         val second = ruleText(id = "second", condition = """iban regex "^DE\d{18}$"""")
         val third = ruleText(id = "third", condition = """amount >= 3""")
-        val original = "$first\n\n$second\n\n$third"
+        val original = listOf(first, second, third).joinToString(separator = "\n\n")
         val replacement = ruleText(id = "second", condition = """amount >= 99""")
 
         val result = replaceRuleDslBlock(fullText = original, ruleId = "second", newRuleDsl = replacement)
@@ -76,7 +169,7 @@ class RuleBlockReplacementTest {
 
         val result = replaceRuleDslBlock(fullText = original, ruleId = "commented", newRuleDsl = replacement)
 
-        assertEquals(expected = replacement, actual = result)
+        assertEquals(expected = "# note: not a } brace\n$replacement", actual = result)
     }
 
     @Test
@@ -87,6 +180,52 @@ class RuleBlockReplacementTest {
         val result = replaceRuleDslBlock(fullText = original, ruleId = "b", newRuleDsl = addition)
 
         assertEquals(expected = "$original\n$addition", actual = result)
+    }
+
+    @Test
+    fun `a header quoted in a comment before the rule is not taken for the rule`() {
+        val comment = "# replaces the old rule \"a\" { which checked amount }"
+        val original = comment + "\n" + ruleText(id = "a", condition = """amount >= 5""")
+        val replacement = ruleText(id = "a", condition = """amount >= 6""")
+
+        val result = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
+
+        assertEquals(expected = comment + "\n" + replacement, actual = result)
+    }
+
+    @Test
+    fun `replaces a rule whose header spreads over tabs and newlines`() {
+        val original = "rule\t\n" + """
+            "a"
+            {
+              when
+                amount >= 5
+              then
+                flag "hit"
+            }
+        """.trimIndent()
+        val replacement = ruleText(id = "a", condition = """amount >= 6""")
+
+        val result = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
+
+        assertEquals(expected = replacement, actual = result)
+    }
+
+    @Test
+    fun `a rule whose block cannot be delimited is left alone rather than appended a second time`() {
+        val broken = """
+            rule "broken" {
+              when
+                amount >= 5
+        """.trimIndent()
+
+        val result = replaceRuleDslBlock(
+            fullText = broken,
+            ruleId = "broken",
+            newRuleDsl = ruleText(id = "broken", condition = """amount >= 6"""),
+        )
+
+        assertEquals(expected = broken, actual = result)
     }
 
     @Test

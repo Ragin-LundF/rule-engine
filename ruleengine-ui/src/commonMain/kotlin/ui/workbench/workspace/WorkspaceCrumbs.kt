@@ -1,11 +1,16 @@
 package ui.workbench.workspace
 
 import ruleengine.core.domain.dto.RuleBranch
+import ui.builder.keyed.ExpressionShapes
+import ui.builder.keyed.KeyedSumText
+import ui.builder.keyed.join.JoinRewrites
+import ui.builder.model.keyed.SelectedKeyedSource
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.mutable.MutableConditionNode
 import ui.builder.model.selection.SelectionStep
 import ui.workbench.model.InspectorItem
 import ui.workbench.model.workspace.Crumb
+import ui.workbench.workspace.WorkspaceCrumbs.chainTo
 
 /**
  * Where the author is, as the context bar's trail: file › rule › group › condition › side › level.
@@ -88,6 +93,53 @@ object WorkspaceCrumbs {
         }?.replaceFirstChar { first -> first.lowercaseChar() }
     }
 
+    /**
+     * The inline editor's heading: "Condition 2.1", "Group 2", "Set total" — the same words as the row's crumb.
+     * Null when [item] names nothing inside the rule (any more).
+     */
+    fun editorTitle(state: BuilderEditorState, item: InspectorItem?): String? {
+        return when (item) {
+            is InspectorItem.Condition -> chainTo(nodes = state.conditionNodes, id = item.conditionId)?.let { chain ->
+                nodeLabel(chain = chain)
+            }
+
+            is InspectorItem.Statement -> statementLabel(state = state, item = item)
+            else -> null
+        }
+    }
+
+    /**
+     * What part of the row the editor works on, for "Editing <part>": the selected level ("left value"), or the
+     * row as a whole — "comparison" for a condition (the prototype's word), "group", "outcome".
+     */
+    fun editorPart(state: BuilderEditorState, item: InspectorItem): String {
+        val step = when (item) {
+            is InspectorItem.Condition -> item.steps.lastOrNull()
+            is InspectorItem.Statement -> item.steps.lastOrNull()
+            else -> null
+        }
+        if (step != null) {
+            val source = (item as? InspectorItem.Condition)?.let { condition ->
+                sourceOf(state = state, item = condition, stepCount = condition.steps.size)
+            }
+            val label = source?.let { selected -> "Source ${selected.number}" }
+                ?: (item as? InspectorItem.Condition)?.let { condition ->
+                    joinInputOf(state = state, item = condition, stepCount = condition.steps.size)
+                        ?.substringBefore(delimiter = " · ")
+                }
+                ?: stepLabel(step = step)
+            return label.replaceFirstChar { first -> first.lowercaseChar() }
+        }
+        return when (item) {
+            is InspectorItem.Condition -> {
+                val node = chainTo(nodes = state.conditionNodes, id = item.conditionId)?.last()?.node
+                if (node is MutableConditionNode.Group) "group" else "comparison"
+            }
+
+            else -> "outcome"
+        }
+    }
+
     /** The rule as the navigator numbers it, so the two always name it the same way. */
     private fun ruleLabel(ordinal: Int?, ruleId: String): String {
         return ordinal?.let { number -> "Rule $number · $ruleId" } ?: ruleId
@@ -108,12 +160,43 @@ object WorkspaceCrumbs {
             )
         }
         val steps = item.steps.indices.map { index ->
+            val source = sourceOf(state = state, item = item, stepCount = index + 1)
             Crumb(
-                label = stepLabel(step = item.steps[index]),
+                label = source?.let { selected ->
+                    "Source ${selected.number} · ${KeyedSumText.ownName(source = selected.source)}"
+                }
+                    ?: joinInputOf(state = state, item = item, stepCount = index + 1)
+                    ?: stepLabel(step = item.steps[index]),
                 target = item.copy(steps = item.steps.take(n = index + 1)),
             )
         }
         return listOf(conditions) + levels + steps
+    }
+
+    /** The keyed-sum source the first [stepCount] steps of [item] end at, or null. */
+    private fun sourceOf(
+        state: BuilderEditorState,
+        item: InspectorItem.Condition,
+        stepCount: Int,
+    ): SelectedKeyedSource? {
+        val row = chainTo(nodes = state.conditionNodes, id = item.conditionId)?.last()?.node
+        val comparison = (row as? MutableConditionNode.ComparisonLeaf)?.inner ?: return null
+        return ExpressionShapes.selectedSource(
+            views = ExpressionShapes.keyedSums(left = comparison.left, right = comparison.right),
+            steps = item.steps.take(n = stepCount),
+        )
+    }
+
+    /** "Input 2 · counter" when the first [stepCount] steps of [item] end at a named join input, else null. */
+    private fun joinInputOf(state: BuilderEditorState, item: InspectorItem.Condition, stepCount: Int): String? {
+        val row = chainTo(nodes = state.conditionNodes, id = item.conditionId)?.last()?.node
+        val comparison = (row as? MutableConditionNode.ComparisonLeaf)?.inner ?: return null
+        val steps = item.steps.take(n = stepCount)
+        return ExpressionShapes.joins(left = comparison.left, right = comparison.right).firstNotNullOfOrNull { view ->
+            JoinRewrites.selectedInput(view = view, steps = steps)?.let { index ->
+                "Input ${index + 1} · ${view.join.inputs[index].alias}"
+            }
+        }
     }
 
     private fun statementCrumbs(
@@ -171,6 +254,7 @@ object WorkspaceCrumbs {
             is SelectionStep.Term -> "Term ${step.index + 1}"
             is SelectionStep.Segment -> "Path step ${step.index + 1}"
             is SelectionStep.Filter -> "Filter ${step.index + 1}"
+            is SelectionStep.Part -> "Part ${step.index + 1}"
         }
     }
 

@@ -9,29 +9,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import ruleengine.core.domain.dto.action.ActionDefinition
 import ui.actions.KnownActionArgTypes
 import ui.actions.model.EditableAction
 import ui.components.input.OrderedListEditor
 import ui.components.input.model.OrderedListOption
+import ui.theme.dimens.ControlDimens
 import ui.util.Plurals
 
 /**
  * The editing surface for one declared action.
  *
- * The fix here is a type error in the old editor, not a layout preference. `argTypes` is a **positional
- * parameter list**: `Validator` checks `def.argTypes.size` against the argument count and then matches
- * the type at each index. The table rendered it as a row of toggle chips over a `List<String>`, adding
- * and removing by value — a *set*. Three consequences, all reachable:
- *
- * - `audit(string, integer)` and `audit(integer, string)` are different declarations, and a chip row
- *   cannot tell them apart or produce one on purpose;
- * - `audit(string, string)` was **unreachable**, because a chip is either on or off;
- * - the order was whatever order the chips happened to be clicked, and unticking then re-ticking one
- *   silently rewrote the signature.
- *
- * So the arguments are an [OrderedListEditor] with `allowDuplicates`, and the signature is echoed above
- * it as the call a rule actually writes.
+ * The rule language takes at most one argument per action (`ThenBlockParser` reads one optional
+ * literal), so the argument list offers no second argument: the loader would refuse the schema. The
+ * signature is echoed above it as the call a rule actually writes.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
@@ -41,22 +32,29 @@ fun ActionInspector(
     modifier: Modifier = Modifier,
     usages: Int? = null,
     editable: Boolean = true,
+    /** Ids of the rules emitting this action, entry-wide, for "Show usages". */
+    emitters: List<String> = emptyList(),
+    /** Removes the action after the same guard as the canvas row; null hides the button. */
+    onRemove: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier = modifier) {
-        val wide = maxWidth >= WIDE_FROM
+        val wide = maxWidth >= ControlDimens.INSPECTOR_WIDE_MIN_WIDTH
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(state = rememberScrollState())
-                .padding(horizontal = if (wide) 18.dp else 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+                .padding(horizontal = ControlDimens.PAD, vertical = ControlDimens.COL_GAP),
+            verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
         ) {
             InspectorHeading(title = signatureOf(action = action), kind = "Action")
             ActionIdentity(action = action, editable = editable, wide = wide, onActionChange = onActionChange)
             ActionArguments(action = action, editable = editable, onActionChange = onActionChange)
             ActionSpelling(action = action)
-            ActionUsage(usages = usages)
+            ActionUsage(usages = usages, emitters = emitters)
+            if (editable && onRemove != null) {
+                InspectorRemoveButton(label = "Remove action", onClick = onRemove)
+            }
         }
     }
 }
@@ -69,7 +67,7 @@ private fun ActionIdentity(
     wide: Boolean,
     onActionChange: (EditableAction) -> Unit,
 ) {
-    InspectorGroup(title = "Identity")
+    InspectorGroup(kind = InspectorKind.ACTION, title = "Identity")
     InspectorTextField(
         label = "name",
         value = action.name,
@@ -104,7 +102,11 @@ private fun ActionArguments(
     editable: Boolean,
     onActionChange: (EditableAction) -> Unit,
 ) {
-    InspectorGroup(title = "Arguments", note = if (action.argTypes.isEmpty()) "none" else "positional")
+    InspectorGroup(
+        kind = InspectorKind.ACTION,
+        title = "Arguments",
+        note = if (action.argTypes.isEmpty()) "none" else "one",
+    )
     OrderedListEditor(
         items = action.argTypes,
         options = KnownActionArgTypes.map { type ->
@@ -117,41 +119,37 @@ private fun ActionArguments(
         onAdd = { value -> onActionChange(action.copy(argTypes = action.argTypes + value)) },
         emptyText = "No argument. A rule writes just ${action.name.ifBlank { "the name" }}.",
         enabled = editable,
-        // A parameter list may repeat a type; a normalizer chain may not.
-        allowDuplicates = true,
+        maxItems = ActionDefinition.MAX_ARGUMENTS,
         positionLabel = { index -> "arg ${index + 1}" },
     )
     InspectorNote(
-        text = "The order is the declaration: audit(string, integer) is not audit(integer, string), " +
-            "and two arguments of the same type are allowed.",
+        text = "The rule language allows at most one argument per action.",
     )
 }
 
 @Suppress("FunctionNaming")
 @Composable
 private fun ActionSpelling(action: EditableAction) {
-    InspectorGroup(title = "How a rule writes it")
+    InspectorGroup(kind = InspectorKind.ACTION, title = "How a rule writes it")
     InspectorEcho(text = "then " + spellCall(action = action))
-    if (action.argTypes.size > 1) {
-        InspectorNote(
-            text = "The Builder fills in one argument, so a rule emitting this has to be written in " +
-                "the Code view.",
-            warning = true,
-        )
-    }
 }
 
 @Suppress("FunctionNaming")
 @Composable
-private fun ActionUsage(usages: Int?) {
+private fun ActionUsage(usages: Int?, emitters: List<String>) {
     val count = usages ?: return
-    InspectorGroup(title = "Emitted by", note = "$count rule${Plurals.suffix(count = count)}")
+    InspectorGroup(
+        kind = InspectorKind.ACTION,
+        title = "Emitted by",
+        note = "$count rule${Plurals.suffix(count = count)}",
+    )
     if (count == 0) {
         InspectorNote(text = "No loaded rule emits this action.", warning = true)
     }
+    InspectorUsageList(readers = emitters)
 }
 
-/** The call as a reader recognises it: `audit(string, integer)`. */
+/** The call as a reader recognises it: `audit(string)`. */
 private fun signatureOf(action: EditableAction): String =
     action.name.ifBlank { "…" } + "(" + action.argTypes.joinToString(separator = ", ") + ")"
 
@@ -187,5 +185,3 @@ private fun List<String>.moved(from: Int, to: Int): List<String> {
     copy.add(index = to, element = copy.removeAt(index = from))
     return copy
 }
-
-private val WIDE_FROM = 480.dp

@@ -5,7 +5,10 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 
 class VariableWritesTest : BasePlatformTestCase() {
     fun testVariableJumpsToItsSetClauseInTheSameFile() {
-        myFixture.configureByText("alone.rule", WRITER + "rule \"read\" { when \$turnover > 1 then stop }\n")
+        myFixture.configureByText("alone.rule", WRITER + $$"""
+            rule "read" { when $turnover > 1 then stop }
+
+        """.trimIndent())
 
         val targets = targetsAt(word = "\$turnover")
 
@@ -13,13 +16,26 @@ class VariableWritesTest : BasePlatformTestCase() {
     }
 
     fun testVariableFindsWritesInEarlierRuleFilesOfTheEntry() {
-        val manifest = "entries:\n  - id: e\n    rules:\n      - a.rule\n      - b.rule\n"
+        val manifest = """
+            entries:
+              - id: e
+                rules:
+                  - a.rule
+                  - b.rule
+
+        """.trimIndent()
         myFixture.addFileToProject("vars/manifest.yaml", manifest)
-        myFixture.addFileToProject("vars/a.rule", "rule \"a\" { when x > 1 then add \"one\" to checks }\n")
+        myFixture.addFileToProject("vars/a.rule", """
+            rule "a" { when x > 1 then add "one" to checks }
+
+        """.trimIndent())
         val reader = myFixture.addFileToProject(
             "vars/b.rule",
-            "rule \"b\" { when x > 2 then add \"two\" to checks }\n" +
-                "rule \"c\" { when \$checks contains \"one\" then stop }\n",
+            $$"""
+                rule "b" { when x > 2 then add "two" to checks }
+                rule "c" { when $checks contains "one" then stop }
+
+            """.trimIndent(),
         )
         myFixture.configureFromExistingVirtualFile(reader.virtualFile)
 
@@ -32,7 +48,11 @@ class VariableWritesTest : BasePlatformTestCase() {
     fun testExtractionReferenceAndUnwrittenVariableHaveNoTarget() {
         myFixture.configureByText(
             "alone.rule",
-            "rule \"r\" { when matches(x, \"(a)\") then label \$1 }\nrule \"s\" { when \$none > 1 then stop }\n",
+            $$"""
+                rule "r" { when matches(x, "(a)") then label $1 }
+                rule "s" { when $none > 1 then stop }
+
+            """.trimIndent(),
         )
 
         assertTrue(targetsAt(word = "\$1").isEmpty())
@@ -52,6 +72,9 @@ class VariableWritesTest : BasePlatformTestCase() {
     }
 
     private companion object {
-        const val WRITER = "rule \"write\" { when x > 1 then set turnover = sum(t.amount) }\n"
+        const val WRITER = """
+            rule "write" { when x > 1 then set turnover = sum(t.amount) }
+
+        """.trimIndent()
     }
 }

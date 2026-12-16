@@ -2,17 +2,22 @@ package ui.workbench
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import ui.builder.code.LocalCodeSupport
+import ui.builder.code.rememberCodeSupport
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.catalog.CatalogActionInfo
 import ui.builder.model.mutable.BuilderEditorState
 import ui.editor.rules.RuleEditorState
 import ui.manifest.model.ManifestEditorState
 import ui.manifest.model.ManifestPathKind
+import ui.schema.model.FieldReadersModel
 import ui.tester.RuleTestController
 import ui.tester.RuleTestPanel
 import ui.tester.model.TestInputState
 import ui.workbench.inspector.InspectorPanel
+import ui.workbench.inspector.LocalOpenRule
 import ui.workbench.model.InspectorItem
 import ui.workbench.model.UiDiagnostic
 import ui.workbench.model.catalog.CatalogField
@@ -38,6 +43,8 @@ internal fun WorkbenchRightPanel(
     catalogFields: List<CatalogField>,
     catalogActions: List<CatalogActionInfo>,
     catalogRules: List<CatalogRule>,
+    /** Entry-wide readers of each field: what the Inspector's removal is guarded by, as the canvas's is. */
+    fieldReaders: FieldReadersModel,
     builderEditorState: BuilderEditorState,
     ruleStates: Map<String, BuilderEditorState>,
     /** The builder's own field catalog: dotted paths plus the `$name` variables in scope. */
@@ -58,37 +65,49 @@ internal fun WorkbenchRightPanel(
     onTestInputStateChange: (TestInputState) -> Unit,
     testController: RuleTestController,
     onToggleExpanded: () -> Unit,
+    /** Where the Inspector's way to Code goes. */
+    onOpenCode: () -> Unit,
+    /** Where the rule Inspector's "Edit in Visual" goes. */
+    onEditInVisual: (ruleId: String) -> Unit,
+    /** Where a rule named under "Show usages" opens. */
+    onOpenRule: (ruleId: String) -> Unit,
 ) {
+    val codeSupport = rememberCodeSupport(state = state, onOpenCode = onOpenCode)
     RightPanelWithTabs(
         tab = tab,
         onTabChange = onTabChange,
         inspectorContent = {
-            InspectorPanel(
-                selectedItem = selectedInspectorItem,
-                fields = catalogFields,
-                actions = catalogActions,
-                rules = catalogRules,
-                builderState = builderEditorState,
-                ruleStates = ruleStates,
-                diagnostics = uiDiagnostics,
-                builderFields = builderFields,
-                onBuilderDslChange = onBuilderDslChange,
-                onBuilderMessage = onBuilderMessage,
-                onSelectItem = onSelectInspectorItem,
-                // The Inspector is the writer of all three models. It reads the same objects the area
-                // panels draw, so the two cannot disagree about what the schema currently is.
-                schemaState = state.schemaEditor.state,
-                onSchemaChange = { edited -> state.schemaEditor.state = edited },
-                actionState = state.actionEditor.state,
-                onActionChange = { edited -> state.actionEditor.state = edited },
-                manifestState = manifestState,
-                onManifestChange = onManifestChange,
-                activeEntryId = activeEntryId,
-                schemaFieldTypes = schemaFieldTypes,
-                chooseManifestPath = chooseManifestPath,
-                chooseManifestPathDisabledReason = chooseManifestPathDisabledReason,
-                modifier = Modifier.fillMaxSize(),
-            )
+            CompositionLocalProvider(LocalCodeSupport provides codeSupport, LocalOpenRule provides onOpenRule) {
+                InspectorPanel(
+                    selectedItem = selectedInspectorItem,
+                    fields = catalogFields,
+                    actions = catalogActions,
+                    rules = catalogRules,
+                    fieldReaders = fieldReaders,
+                    builderState = builderEditorState,
+                    ruleStates = ruleStates,
+                    diagnostics = uiDiagnostics,
+                    builderFields = builderFields,
+                    onBuilderDslChange = onBuilderDslChange,
+                    onBuilderMessage = onBuilderMessage,
+                    onSelectItem = onSelectInspectorItem,
+                    // The Inspector is the writer of all three models. It reads the same objects the area
+                    // panels draw, so the two cannot disagree about what the schema currently is.
+                    schemaState = state.schemaEditor.state,
+                    onSchemaChange = { edited -> state.schemaEditor.state = edited },
+                    actionState = state.actionEditor.state,
+                    onActionChange = { edited -> state.actionEditor.state = edited },
+                    manifestState = manifestState,
+                    onManifestChange = onManifestChange,
+                    activeEntryId = activeEntryId,
+                    schemaFieldTypes = schemaFieldTypes,
+                    chooseManifestPath = chooseManifestPath,
+                    chooseManifestPathDisabledReason = chooseManifestPathDisabledReason,
+                    onClose = onToggleExpanded,
+                    onEditInVisual = onEditInVisual,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         },
         simulateContent = {
             RuleTestPanel(

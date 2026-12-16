@@ -22,17 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import ruleengine.core.errors.Severity
 import ruleengine.core.errors.ValidationDiagnostic
-import ui.AccentGreen
-import ui.AccentOrange
-import ui.AccentRed
 import ui.BgElevated
 import ui.BorderColor
 import ui.TextPrimary
 import ui.TextSecondary
 import ui.components.StatusBadge
+import ui.components.header.model.BadgeTone
 import ui.diagnostics.DiagnosticMapper
 import ui.diagnostics.DiagnosticsPanel
 import ui.diagnostics.QuickFixes
@@ -40,6 +37,8 @@ import ui.diagnostics.model.QuickFix
 import ui.editor.rules.RuleEditorState
 import ui.editor.rules.model.RuleValidationOutcome
 import ui.editor.rules.validateOpenEntry
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 import ui.util.Plurals
 
 /** Diagnostics section: displays validation errors and warnings below the editor panels. */
@@ -67,19 +66,19 @@ fun DiagnosticsSection(state: RuleEditorState) {
         }
     }
 
-    Spacer(modifier = Modifier.height(height = 12.dp))
+    Spacer(modifier = Modifier.height(height = PanelDimens.SPACE_12))
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 12.dp))
+            .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_12))
             .background(color = BgElevated)
             .border(
-                width = 1.dp,
+                width = ControlDimens.BORDER,
                 color = BorderColor,
-                shape = RoundedCornerShape(size = 12.dp),
+                shape = RoundedCornerShape(size = PanelDimens.RADIUS_12),
             )
-            .padding(all = 14.dp),
+            .padding(all = PanelDimens.SPACE_14),
     ) {
         DiagnosticsHeader(
             expanded = expanded,
@@ -92,7 +91,7 @@ fun DiagnosticsSection(state: RuleEditorState) {
             return@Column
         }
 
-        Spacer(modifier = Modifier.height(height = 10.dp))
+        Spacer(modifier = Modifier.height(height = PanelDimens.SPACE_10))
 
         // Diagnostics panel
         DiagnosticsPanel(
@@ -117,7 +116,7 @@ fun DiagnosticsSection(state: RuleEditorState) {
                     }
                 }
                 // Jump cursor to the diagnostic location in the editor
-                runCatching {
+                val _ = runCatching {
                     val line = d.line ?: return@runCatching
                     val col = d.column ?: 1
                     if (line > 0) {
@@ -164,7 +163,7 @@ private fun DiagnosticsHeader(
             .fillMaxWidth()
             .clickable(onClick = onToggle),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_8),
     ) {
         Text(
             text = if (expanded) "▼" else "▶",
@@ -181,14 +180,14 @@ private fun DiagnosticsHeader(
         val errors = diagnostics.count { it.severity == Severity.ERROR }
         val warnings = diagnostics.count { it.severity == Severity.WARNING }
         if (errors > 0) {
-            StatusBadge(label = "$errors error${Plurals.suffix(count = errors)}", color = AccentRed)
+            StatusBadge(label = "$errors error${Plurals.suffix(count = errors)}", tone = BadgeTone.ERROR)
         }
         if (warnings > 0) {
-            StatusBadge(label = "$warnings warning${Plurals.suffix(count = warnings)}", color = AccentOrange)
+            StatusBadge(label = "$warnings warning${Plurals.suffix(count = warnings)}", tone = BadgeTone.WARNING)
         }
         // Only after a validation has actually run: an untouched editor has no diagnostics either.
         if (diagnostics.isEmpty() && hasValidationText) {
-            StatusBadge(label = "No issues", color = AccentGreen)
+            StatusBadge(label = "No issues", tone = BadgeTone.SUCCESS)
         }
     }
 }

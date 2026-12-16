@@ -25,6 +25,7 @@ internal data class DiagramPalette(
     val labelActions: Color,
     val labelField: Color,
     val labelOp: Color,
+    val operatorBg: Color,
     val labelValue: Color,
     val labelActionName: Color,
     val labelArg: Color,

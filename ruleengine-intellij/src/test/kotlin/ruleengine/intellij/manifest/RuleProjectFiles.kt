@@ -9,7 +9,7 @@ object RuleProjectFiles {
 
     fun create(
         fixture: CodeInsightTestFixture,
-        ruleText: String = "rule \"vip\" {\n  when\n    \n}\n",
+        ruleText: String = listOf("""rule "vip" {""", "  when", "    ", "}", "").joinToString(separator = "\n"),
         schemaText: String = SCHEMA,
     ): VirtualFile {
         fixture.addFileToProject("project/manifest.yaml", MANIFEST)

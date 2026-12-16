@@ -42,9 +42,13 @@ import ruleengine.dsl.ast.value.VariableRefAst
  *
  * The output is close to the original source but not guaranteed to be byte-identical to it —
  * whitespace and redundant parentheses are normalised, and operators are rendered in one canonical
- * spelling per operator rather than in whichever of its aliases the author used.
+ * spelling per operator rather than in whichever of its aliases the author used. It is lossless,
+ * though: parsing it back yields the same AST, which the Builder relies on to keep a part it cannot
+ * edit as text.
  */
 object ValueExpressionRenderer {
+
+    private val NUMBER_BOUND = Regex(pattern = "-?[0-9]+(\\.[0-9]*)?")
 
     /** Renders an operand of a comparison, e.g. `count(orders[status == "paid"])` or `a.b + 1`. */
     fun render(expr: ValueExpressionAst): String {
@@ -70,14 +74,41 @@ object ValueExpressionRenderer {
     /** Renders a whole condition, used for the predicate inside a `[...]` filter segment. */
     fun renderExpression(expr: ExpressionAst): String {
         return when (expr) {
-            is ConditionAst -> "${expr.field} ${expr.operator} ${renderLiteral(literal = expr.value)}"
-            is ComparisonExpressionAst ->
-                "${render(expr = expr.left)} ${symbol(operator = expr.operator)} ${render(expr = expr.right)}"
+            is ConditionAst ->
+                "${expr.field} ${expr.operator} ${renderLiteral(literal = expr.value)}" +
+                    ignoreCaseModifier(ignoreCase = expr.ignoreCase)
 
-            is NotAst -> "not ${renderExpression(expr = expr.child)}"
-            is AndAst -> expr.children.joinToString(separator = " and ") { child -> renderExpression(expr = child) }
-            is OrAst -> expr.children.joinToString(separator = " or ") { child -> renderExpression(expr = child) }
+            is ComparisonExpressionAst ->
+                "${render(expr = expr.left)} ${symbol(operator = expr.operator)} ${render(expr = expr.right)}" +
+                    ignoreCaseModifier(ignoreCase = expr.ignoreCase)
+
+            is NotAst -> "not ${renderChild(child = expr.child, grouped = isGroup(expr = expr.child))}"
+            is AndAst -> expr.children.joinToString(separator = " and ") { child ->
+                renderChild(child = child, grouped = isGroup(expr = child))
+            }
+
+            is OrAst -> expr.children.joinToString(separator = " or ") { child ->
+                renderChild(child = child, grouped = child is OrAst)
+            }
         }
+    }
+
+    /**
+     * [child] in parentheses when [grouped], i.e. when the parser would otherwise read the text back
+     * into a different tree: `not` binds tighter than `and`, `and` tighter than `or`, and a nested
+     * node of the same kind would be flattened into its parent.
+     */
+    private fun renderChild(child: ExpressionAst, grouped: Boolean): String {
+        val text = renderExpression(expr = child)
+        return if (grouped) "($text)" else text
+    }
+
+    private fun isGroup(expr: ExpressionAst): Boolean {
+        return expr is AndAst || expr is OrAst
+    }
+
+    private fun ignoreCaseModifier(ignoreCase: Boolean): String {
+        return if (ignoreCase) " ignoreCase" else ""
     }
 
     private fun renderPath(path: List<PathSegmentAst>): String {
@@ -174,10 +205,18 @@ object ValueExpressionRenderer {
             }
             // Space-separated, not `low..high`: `between` takes two literals in the DSL, and this text
             // is read as the condition the author wrote.
-            is BetweenLiteral -> "${literal.low} ${literal.high}"
+            is BetweenLiteral -> "${renderBound(bound = literal.low)} ${renderBound(bound = literal.high)}"
             is ExtractionRefLiteral -> $$"$$${literal.groupIndex}"
             is VariableRefLiteral -> $$"$$${literal.name}"
         }
+    }
+
+    /**
+     * A `between` bound keeps its text but not whether it was quoted, so only a bound the lexer reads
+     * back as a number stays bare; a date such as `2026-01-01` would not lex as one token unquoted.
+     */
+    private fun renderBound(bound: String): String {
+        return if (NUMBER_BOUND.matches(input = bound)) bound else quote(value = bound)
     }
 
     /**

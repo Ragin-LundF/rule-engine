@@ -7,10 +7,10 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ui.diagrams.BorderRule
 import ui.diagrams.TextDesc
+import ui.theme.PanelType
+import ui.theme.dimens.PanelDimens
 
 /** Content shown when no rules are available. */
 @Composable
@@ -32,11 +32,11 @@ internal fun EmptyDiagramPlaceholderContent() {
 internal fun DiagramPlaceholderContent(headline: String, hint: String) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_8),
     ) {
         Text(
             text  = "⬡",
-            style = TextStyle(fontSize = 40.sp, color = BorderRule),
+            style = TextStyle(fontSize = PanelType.PLACEHOLDER_GLYPH, color = BorderRule),
         )
         Text(
             text  = headline,

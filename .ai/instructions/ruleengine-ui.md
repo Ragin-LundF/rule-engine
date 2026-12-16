@@ -49,9 +49,19 @@ Each feature package (`ui.builder`, `ui.tester`, `ui.project`, `ui.workbench`, `
 - **Fatal Errors:** Unrecoverable errors (e.g., failed schema loading) should be caught at the platform level and displayed via a standard "Error Dialog" component.
 
 ## UI design system
-- Colours and typography are defined in `ui.Theme` in `commonMain`.
-- Use named colour constants from the theme (e.g., `PrimaryBlue`, `AccentOrange`, `TextSecondary`).
-- Do not use hardcoded `Color(0x...)` literals.
+- Colours, sizes and type are tokens in `ui/theme` (`AppPalette` via `LightPalette` / `DarkPalette`,
+  `dimens`, `BrandColors`, `WorkbenchType`); `ui.Theme` only holds the named colour getters on top of them. The
+  values and their meaning are in `.plan/ui-redesign/design-tokens.md`.
+- **Redesigned composables use tokens only.** No `Color(0x...)`, no raw `dp`/`sp` literals — take a named colour
+  (`PrimaryBlue`, `AccentOrange`, `TextSecondary`, …) or a `dimens` constant. A new value becomes a token first.
+- Screen-reader state: the Compose Desktop accessibility bridge never reads `stateDescription` or
+  `liveRegion`. For an on/off control use `toggleableState` or `selected`; otherwise put the state into
+  the content description after the visible label (`"Inspector"` → toggleable; `"rules/a.rule, 4 rules,
+  collapsed"`). Tests assert the property that is read. The toast's `liveRegion` is a known, accepted gap.
+  A changed content description is read only on the next focus; only `toggleableState`/`selected` and
+  text changes send events while the node has focus.
+  Known gap of the same kind: the code editor's find field carries its count ("2 of 5") in its name, so it
+  is heard when the field is focused (Ctrl/Cmd+F), not after each Enter.
 
 ## Syntax highlighting and autocomplete
 - **Syntax highlighting:** Handled by `annotateRule`. It uses the `Lexer` from `ruleengine-core` to tokenize text and then applies colors based on token type and context (keywords, logic, field/action names). It also handles `#` comments and renders `ValidationDiagnostic` underlines (Red for ERROR, Orange for WARNING).
@@ -69,8 +79,8 @@ Each feature package (`ui.builder`, `ui.tester`, `ui.project`, `ui.workbench`, `
       the rest a compile error), `BuilderRule.Supported` and `BuilderEditorState` (`actionsOf`,
       `variablesOf`, `stopOf`, `setStop`, `hasBranch`, the id counters, `fromBuilderRule`, `removeAction`,
       `removeVariable`), an `OptionalBranch` call in `RuleBuilderView` **in the order the DSL requires**,
-      `branchTitle` / `branchSubtitle` in `BranchSectionView`, a `RuleMatchStatus` case with its filter,
-      colour, label and count in `ui/tester/RuleResultsView.kt`, and `RuleTablePanel` /
+      `branchTitle` / `branchSubtitle` in `BranchSectionView`, a `RuleMatchStatus` case with its tone and label
+      (`RuleMatchStatus.tone`/`label`, OQ-5) and a `ResultFilter` entry (its count comes with it), and `RuleTablePanel` /
       `InspectorPanel` so the branch is not silently missing from the overview.
     - A clause with no value to edit (`stop`) belongs in the Builder as a **removable badge with an add
       button**, not as a row: a row would offer a dropdown and a value box for choices that do not exist.
@@ -79,11 +89,15 @@ Each feature package (`ui.builder`, `ui.tester`, `ui.project`, `ui.workbench`, `
     - A new clause inside a rule block must round-trip through **both** `ui/builder/RuleAstToBuilderMapper.kt`
       and `ui/builder/BuilderToRuleDsl.kt`. The Builder replaces the whole rule text on every edit, so
       anything the mapper drops is deleted from the file.
+    - A new construct (a function, node type, operator, clause) gets a **corpus case** in
+      `ruleengine-ui/src/jvmTest/resources/corpus/`; `CorpusCompletenessTest` fails until it has one.
+    - What the Builder cannot show is a `BuilderOperand.Raw` (**F1**) — kept as written and edited as code —
+      never `null` and never a locked rule. Only text that does not parse locks a rule.
     - A new **path segment** (`take` / `takeLast` / `sortBy` are all one) needs: a
       `BuilderPathDecoration` variant plus its accessor and `withXxx` in `ui/builder/model/BuilderPathStep.kt`,
       a branch in `OperandText.pathToDsl` **and** `pathToLabel`, a branch in
       `ui/builder/ValueExpressionMapper.kt`'s `mapPath`, a control in
-      `ui/builder/components/path/PathBreadcrumb.kt`, and a marker in `PathSegmentPill`. Check
+      `ui/builder/inspector/PathSteps.kt`, and a marker in `ui/builder/outline/RowTokens.kt`. Check
       `BuilderPathStep.withFilters` keeps the new decoration — it rebuilds the list, and what it does
       not know it drops. Only `ui/autocompletion/WhenCompletions.kt` needs the completion by hand;
       highlighting and the aggregate lists derive from `DslFunctions`.
@@ -111,12 +125,25 @@ invariants below — they are the reason the pair does not become two half-edito
   **directly under it** (`InlineEditorFrame`); the row itself never moves, and a nested level replaces
   the editor in the same place rather than stacking a second one.
 - **`ui.builder.board`** — the run: every rule in evaluation order along the top, then the selected rule
-  as drag-and-droppable rails and three outcome lanes. Choosing a row there switches to the outline,
-  because that is where the editor is.
+  and three outcome lanes. The rule is the outline's own `RuleHeading`, WHEN box and rows, never a copy:
+  `RowSlots` puts the grip where the pick box is, the drop highlight on the row, the drop note under it
+  and a remove icon after the edit icon. Choosing a row there switches to the outline, because that is
+  where the editor is. Every drag has a keyboard twin: the row's `⠿` grip is also a button whose menu
+  (`MoveGrip`, `BoardMoves`) moves up/down, into a neighbouring group or to another branch; the menu
+  lists only moves that `validateDrop` and the join rules allow, and a move never changes a join's
+  meaning silently (a row joins a group with the group's own join and the label says which). A refused
+  hover shows its reason on the target (`DropRefusal`); the dragged item follows the pointer as a ghost.
+  Gesture callbacks go through `rememberUpdatedState`: row ids repeat after a re-parse, so a
+  `pointerInput(id)` closure would otherwise keep writing back the old rule. The whole board is one
+  vertical scroll with a desktop scroll bar, so nothing ends up under the dock.
 - **`ui.builder.inspector`** — the editors themselves (`BuilderInspector` and the per-target editors).
   They are rendered under the row by the outline; `InspectorPanel` still hosts them for a selection made
   outside the Visual tab, and adds the vertical scroll there — `BuilderInspector` has none of its own,
   because inside the outline it would be a scroll inside a scroll.
+  The same editor must fit both the wide outline and the narrow side Inspector: fields side by side
+  go through `EditorFieldsRow`, which stacks them below `ControlDimens.EDITOR_FIELDS_MIN_WIDTH`, and
+  side-by-side fields pass one `labelLines` so a wrapping hint never pushes its control down.
+  `InspectorField` hints wrap to two lines, then end in "…" with the full text in a tooltip.
 
 ### The selection is one value, held where it already was
 
@@ -150,12 +177,11 @@ cannot round-trip.
 1. Add the value to `RuleMode`, `ViewMode` and **both** directions of `RuleModeMapping`. The exhaustive
    `when`s in `CenterEditorPanel` will then tell you what is missing.
 2. Do **not** add a tab to the area header's `ModeTabs` if the new canvas shows the same rule with the
-   same selection. Pass it to `AreaHeader(subTabs = …)` as a **subordinate** `ModeTabs` instead, the way
-   Outline/Board is. The tabs change what the centre panel *is*; a canvas changes how one rule is drawn,
-   and `subordinate = true` is what keeps the two from looking alike — no container, and the selected
-   item is merely raised rather than accented. (This switch used to float on the canvas itself. It moved
-   so that every view switch in the app is in one strip; the rule it still has to satisfy is that it
-   never reads as a mode tab.)
+   same selection. Add it to the Outline/Board switch at the end of the trail (`ContextBar`, a
+   **subordinate** `ModeTabs`) instead. The tabs change what the centre panel *is*; a canvas changes how
+   one rule is drawn, so its switch sits with the scope it draws, not in the area bar (OQ-3; the area
+   bar has no sub-tabs for Diagram: its view tabs, zoom, Expand/Restore and Export PNG live in the diagram
+   toolbar, `DiagramToolsBar`). It must never read as a mode tab.
 3. Read the selection, never store it. Write it with `SelectInspectorItem`; the editor for it opens under
    the row in the outline, so a canvas does not open the Inspector panel.
 4. Render row text through `BuilderToRuleDsl.renderRow` and operands through `OperandText.toDsl`. Two
@@ -167,12 +193,16 @@ cannot round-trip.
 
 - **`stop` is a `Boolean` on the branch and a badge in the UI**, never a row. A `stop` in the middle of a
   branch does not parse, and a flag cannot drift from the end of its block.
-- **State a ribbon group's width from its item count** (`n × card + (n − 1) × arrow`), never from an
+- **State a ribbon group's width from its item count** (`n × card + (n − 1) × gap`), never from an
   intrinsic measurement. The HTML prototype of that ribbon painted cards on top of each other in two of
   three browser engines because each computed a different intrinsic width; `Row` + `horizontalScroll`
   with intrinsic children fails the same way and just as silently.
 - **A refused gesture says why.** `blockedRemoval`, `blockedMove`, `blockedPromotion` and
-  `validateDrop` all return a reason, and it reaches the status bar. A drag that springs back silently is
+  `validateDrop` all return a reason, and it reaches the status bar and a toast (`ToastHost`, marked as a polite
+  live region; Compose Desktop does not announce live regions yet). Every refusal callback ends in
+  `RuleEditorState.refuse`, and so do refused commands ("Nothing to copy", "Nothing to save", "No schema
+  loaded", "Rule is empty", an unavailable overview export); the status bar keeps the reason after the
+  toast is gone. Failures and live validation use `setStatus` only. A drag that springs back silently is
   indistinguishable from a broken drag, and a refusal is where the DSL gets taught.
 - **Only a rule earlier in the run publishes a `$variable`.** `VariableFlow` encodes this; a reader whose
   producer runs later is an `orphanReader`, not a reader. That case — a rule that parses, validates, runs
@@ -189,13 +219,13 @@ its own.
 
 Note what *is* now known, because the older wording said otherwise: the Builder can locate its rule in
 the file exactly, via `findRuleBlockRange` in `ui/RuleDslBlocks.kt`. That is what the preview dock's
-highlight is built on. What is still missing is the other direction — a row to a line — and
-`rowLineRanges` only approximates it, by matching the row's generated text *inside* that block.
+highlight is built on. The other direction — a row to its ranges — is
+`RowTokenRanges.rowRanges` (`ui/builder/code`).
 
 ## The rule workspace
 
 The Visual tab of the Rules area (`RuleMode.BUILDER` and `.BOARD`) is three columns: the **navigator**
-(`ui.workbench.workspace.RuleNavigator`), the **workspace** (`RuleWorkspaceColumn`: context bar, canvas,
+(`ui.workbench.workspace.RuleNavigator`), the **workspace** (`RuleWorkspaceColumn`: trail, canvas,
 drawer) and the **context column** (`RuleContextPanel`, in the shell's right-panel slot). Everything in
 `ui.workbench.workspace` is commonMain; `RuleWorkspaceSlots` carries the wired pieces from
 `RulesAreaContent` through `CenterEditorPanel` to the canvas.
@@ -211,14 +241,32 @@ drawer) and the **context column** (`RuleContextPanel`, in the shell's right-pan
 - **The context column is not resizable.** `RuleEditor` passes `onRightPanelResize = null` in the
   workspace and `rightPanelWidthOf` returns `WorkspaceLayout.CONTEXT_WIDTH`, so the persisted Inspector
   width is neither applied nor overwritten there. It still folds with the same open state.
-- **The trail and `Esc` are one path.** `WorkspaceCrumbs.of` builds the context bar's trail from the
+- **The trail and `Esc` are one path.** `WorkspaceCrumbs.of` builds the trail (`ContextBar`, C-10) from the
   selection and `upOneLevel` walks it back — out of a nested operand, out of the row into its group, out
-  to the rule. Each crumb's target is an `InspectorItem`, never a second selection store.
-- **Problems are counted once.** The context bar's counter and the drawer's Checks tab read the same
-  `diagnosticsList`; the diagnostics strip under the window is not composed in the workspace. Refusal
-  reasons still go to the status bar.
+  to the rule. Each crumb's target is an `InspectorItem`, never a second selection store. Visual draws the
+  trail inside the workspace column, where `Esc` is handled, so only there does it say "Esc to go up";
+  the other Rules modes draw it under the area bar. Its end depends on the mode: Outline/Board (Visual),
+  "Test target is set below" (Test), "Edit in Visual →" (Code, Diagram, Table).
+- **Every jump goes through `WorkbenchNavigator`** (`navigate`, `openRule`, `showArea`, `selectEntry`, …):
+  it records the place being left in `LocationHistory`, then gets there through the existing writers. Only
+  jumps record — another rule, file, area or entry, or a check link. Row clicks inside the open view, mode
+  tabs, caret moves and typing never do. A new link (a usage, a trace node, "Edit in Visual") calls the
+  navigator instead of dispatching itself. Row ids change on every re-parse, so a restored row is found
+  by id, else by its recorded position only while the row there is still written the same
+  (`PositionalSelection`, `RowAnchor`); otherwise the rule is selected. A switch that asks about unsaved
+  edits holds the step until the answer (`resumeGuarded`); Cancel puts the place back. Opening, creating
+  or loading a sample over a project clears the history (`ProjectWorkspace.replacements`). Alt+←/→ go
+  through `AppHistoryController` on the window's `onKeyEvent`, after the content, so a text field keeps
+  Alt+arrow for moving by word on macOS.
+- **Problems are counted once.** The drawer's Checks tab reads `diagnosticsList`; the trail has no counter
+  and the diagnostics strip under the window is not composed in the workspace. Refusal
+  reasons still go to the status bar and the toast.
 - **What is in scope** comes from `WorkspaceScopes.of`, which reads the `ResolutionScope` the open
-  editor resolves against, so the list and the editor's dropdowns cannot differ.
+  editor resolves against, so the list and the editor's dropdowns cannot differ. Its earlier variables
+  (`earlierVariablesFrom`) name their first producer and jump there through `WorkbenchNavigator.openRule`.
+- **A run result never outlives an edit.** `RuleEditor` calls `RuleTestController.entryChanged()` when the
+  rule, schema, actions or manifest text changes, so neither the context column nor Test mode shows a result
+  for rules that are gone. Only the context column's run asks for its refusal as a dialog (`explainRefusal`).
 - **The group rail is drawn, not laid out.** `GroupRail` draws its bracket with `drawBehind` instead of a
   `Box` in an `IntrinsicSize.Min` row: a group can now hold an open editor, and an intrinsic pass over it
   measures every control twice, some of which cannot answer an intrinsic query.
@@ -274,17 +322,21 @@ would be five things to keep in step. It replaced `OutlineDock`, which was the B
   and decoration and never `background`, which is the only reason the two layers compose. `OutlineDock`
   set `color = PrimaryBlue` too, so the one line the reader was looking at was the one line that lost
   its syntax colours.
+  One exception: the focused occurrence (`DockHighlightKind.OCCURRENCE`, the design's `mark`) also sets
+  `BrandColors.MARK_INK`, because the dark theme's pale syntax colours are unreadable on `MARK_BG`.
 - **Memoize an `annotate` call on `ThemeController.isDark`.** A colour read inside `remember` does not
   subscribe to the theme — see the note in `Theme.kt` — so without it the preview keeps the previous
   theme's colours until its text next changes.
 - **`DockSurface` has four entries for five surfaces.** Outline and Board are one rule file with one
   selection, and whether the dock starts open is a property of the area. Giving the canvases separate
   identities is how switching canvas starts closing the dock.
+- **History stores snapshots, not selection.** `LocationHistory` keeps places (area, rule, row anchor) and
+  restores them through the existing writers; it is never the source of the current selection.
 - **The default open state lives on `DockSurface.openByDefault`**, not at the call sites. It is open for
   `RULES` — seeing the DSL a row generates is how the Builder teaches the language — and closed for the
   other three. This reverses `OutlineDock`'s "collapsed by default, it is reference material not the
   work", which was written when the dock showed only the generated rule and could not be resized.
-- **Ranges belong in tested functions, not in the renderer.** `findRuleBlockRange` / `rowLineRanges`
+- **Ranges belong in tested functions, not in the renderer.** `findRuleBlockRange` / `RowTokenRanges.rowRanges`
   (`ui/RuleDslBlocks.kt`) and `schemaFieldRange` / `actionRange` / `manifestEntryRange`
   (`ui/dock/YamlRanges.kt`). The YAML ones encode the bridges' layout, so their tests drive the **real
   bridges** — a writer that changes its indentation then fails a test instead of silently moving a
@@ -308,6 +360,17 @@ Two invariants here are easy to break by adding code that looks correct in isola
   `rightPanelWidth` directly is what makes the stored value drift from the one on screen. The width in
   particular is clamped inside `setWidth` and again in `RightPanelPersistence.loadWidth`, so a value
   saved on a wide display cannot come back as a layout with the drag handle off the edge.
+- **Every user test-plan item is an automated flow test first.** Before a card goes to the user for
+  testing, each item of its test plan exists as a Compose UI test that drives the real editor (like
+  `WorkspaceLayoutTest`) on a shipped sample: the same steps (type in Code, switch to Visual, click a
+  row, apply) and the same visible result. Unit tests of single pieces do not count; the bugs users
+  found lived in the switches between them. Only what needs eyes (spacing, colour, animation) stays
+  manual.
+- **Tests never touch the real UI settings.** The `jvmTest` task sets `java.util.prefs.PreferencesFactory`
+  to the test-only `ui.settings.InMemoryPreferencesFactory`, so every `Preferences.userRoot()` in the test
+  JVM is memory (`PreferencesIsolationTest` guards it). Values live for the whole run: a test that needs a
+  first-launch layout calls `InMemoryPreferencesFactory.resetUserRoot()`. New persisted settings keep
+  using `Preferences.userRoot()` and are covered automatically.
 
 `InspectorPanel` takes `builderState` *and* `ruleStates` and they are not interchangeable: the condition
 branch needs the open builder state, because that is where the inspected row lives, while the rule branch
@@ -334,9 +397,16 @@ the writing. The rules that are easy to break by adding something that looks rig
 - **A nested structure is a bracket rail with `Modifier.height(IntrinsicSize.Min)`.** Without the
   intrinsic height the rail `Box` has none of its own and collapses, leaving the group with no bracket.
   Same requirement, same reason, as the Builder's condition groups.
+- **A schema rail's caption folds it.** The folds live in `RuleEditorState.schemaFold` (`SchemaFoldModel`,
+  memory, cleared per entry), not in the canvas, which leaves composition with its area. A new selection
+  inside a folded structure unfolds it (`RevealSelection`), once: `revealedFor` remembers the selection
+  already revealed, so a fold made over the selected field survives reopening the area.
 - **A refused gesture says why.** `SchemaCanvasGuards.blockedRemoval` and `ActionCanvasGuards` refuse to
   delete a field a rule reads or an action a rule emits, naming the rules, and the reason reaches the
-  status bar.
+  status bar and the toast. Readers are counted over the whole entry (`entryRuleFiles`), never the open
+  file only — that let a field read in another file be deleted. A structure counts its members' readers.
+  The count never fails open: a file that does not parse counts its last good parse, else its saved
+  text (`readingRulesOf`); if neither parses, every field removal is refused ("Fix the rule text first").
 - **Issues come from `SchemaIssues` / `ActionIssues`, never computed in the renderer.** The row shows the
   first non-note issue and the dock's Checks tab lists them all; two implementations would be two
   answers, and the row is the one people would trust. A `NOTE` is not a row issue — "no rule reads this"
@@ -375,10 +445,10 @@ did the editing. That is now reversed, and three invariants keep it that way.
   Actions previews *(last valid)* when the model has not been publishable.
 
 **Two lists in the schema format are ordered, and both were rendered as sets.** `normalizers` is a chain
-applied left to right; `argTypes` is a positional parameter list whose arity and per-index type
-`Validator` checks. Use `OrderedListEditor` for either — `allowDuplicates` is the only difference, and it
-is what makes `audit(string, string)` expressible. Do not put either back behind a chip row: a chip
-cannot hold an order, and it cannot hold the same value twice.
+applied left to right; `argTypes` holds at most `ActionDefinition.MAX_ARGUMENTS` (one) entry, because
+the rule language passes at most one argument to an action. Use `OrderedListEditor` for both
+(`maxItems` caps `argTypes`; `allowDuplicates` only matters for normalizers). Do not put either back
+behind a chip row: a chip cannot hold an order, and it cannot hold the same value twice.
 
 **A path is typed first and picked second.** `PathField` is a text box with a `Choose…` button beside
 it, never a button alone: a manifest path is frequently one that does not exist yet, because the saver

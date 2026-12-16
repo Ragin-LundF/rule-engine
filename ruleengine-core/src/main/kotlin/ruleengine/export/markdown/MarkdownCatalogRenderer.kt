@@ -65,9 +65,11 @@ object MarkdownCatalogRenderer {
         // Same reasoning as the variables note below: state the caveat only for a rule set it applies to.
         if (catalog.rules.any { rule -> rule.elseOutcomes.isNotEmpty() }) {
             out.append(
-                "Some rules also say what happens when they do *not* match. Those rules contribute an " +
-                    "outcome either way — the one listed under \"Then\" when the rule matches, the one " +
-                    "under \"Otherwise\" when it does not.\n\n"
+                """
+                    Some rules also say what happens when they do *not* match. Those rules contribute an outcome either way — the one listed under "Then" when the rule matches, the one under "Otherwise" when it does not.
+
+
+                """.trimIndent()
             )
         }
 
@@ -75,10 +77,11 @@ object MarkdownCatalogRenderer {
         // without its condition being true *or* false.
         if (catalog.rules.any { rule -> rule.notExistsOutcomes.isNotEmpty() }) {
             out.append(
-                "Some rules also say what happens when the record does not carry the data they read. " +
-                    "Those rules contribute the outcome listed under \"When the data is missing\" — " +
-                    "which is neither a match nor a non-match, but a question the record could not " +
-                    "answer.\n\n"
+                """
+                    Some rules also say what happens when the record does not carry the data they read. Those rules contribute the outcome listed under "When the data is missing" — which is neither a match nor a non-match, but a question the record could not answer.
+
+
+                """.trimIndent()
             )
         }
 
@@ -310,7 +313,7 @@ object MarkdownCatalogRenderer {
     private fun cell(text: String): String {
         return text
             .replace(oldValue = "|", newValue = "\\|")
-            .replace(regex = Regex(pattern = "\\s*\\R\\s*"), replacement = " ")
+            .replace(regex = Regex(pattern = """\s*\R\s*"""), replacement = " ")
             .trim()
     }
 

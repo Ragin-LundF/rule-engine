@@ -192,7 +192,7 @@ class CollectionSortTest {
         assertEquals(
             expected = listOf("10", "2", "beta"),
             actual = variable(expression = "sortBy(tags, asc)", "tags" to listOf("beta", "10", "2")),
-            message = "a string_set holds text, and \"10\" precedes \"2\" as text"
+            message = """a string_set holds text, and "10" precedes "2" as text"""
         )
     }
 
@@ -222,7 +222,7 @@ class CollectionSortTest {
         assertEquals(
             expected = listOf("300", "100"),
             actual = variable(
-                expression = "sortBy(orders[label == \"keep\"], \"total\", desc).total",
+                expression = """sortBy(orders[label == "keep"], "total", desc).total""",
                 "orders" to rows
             ),
             message = "the 900 was filtered out before the ordering ever saw it"

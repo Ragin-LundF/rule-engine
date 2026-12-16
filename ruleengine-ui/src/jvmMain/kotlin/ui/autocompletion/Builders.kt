@@ -115,7 +115,9 @@ private fun buildTopLevelCompletions(): List<CompletionItem> {
     return listOf(
         CompletionItem(
             label = "rule",
-            insertText = "rule \"\" {\n  when\n    \n  then\n    \n}",
+            // Line by line: the indented blank lines are where the caret lands, and a raw string would hide them.
+            insertText = listOf("""rule "" {""", "  when", "    ", "  then", "    ", "}")
+                .joinToString(separator = "\n"),
             kind = CompletionKind.KEYWORD,
             hint = "keyword"
         )

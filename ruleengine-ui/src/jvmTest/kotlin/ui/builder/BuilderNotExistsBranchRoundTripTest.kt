@@ -105,7 +105,7 @@ class BuilderNotExistsBranchRoundTripTest {
             message = "the parser reads else before not_exists, so the Builder must write them that way: $generated",
         )
         // The proof that the order is right: what the Builder wrote parses back.
-        Parser(input = generated).parseRules().single()
+        assertEquals(expected = 1, actual = Parser(input = generated).parseRules().size, message = generated)
     }
 
     @Test

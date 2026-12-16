@@ -1,16 +1,32 @@
 package ui.builder.inspector
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import ui.builder.BuilderToRuleDsl
 import ui.builder.OperandRules
 import ui.builder.OperandText
 import ui.builder.OperatorOptions
 import ui.builder.RowForm
+import ui.builder.code.LocalCodeSupport
 import ui.builder.components.dropdown.DropdownSelector
 import ui.builder.components.editor.TypedValueEditor
+import ui.builder.components.row.removeCondition
+import ui.builder.components.row.ungroupOrRefuse
 import ui.builder.model.BuilderOperand
+import ui.builder.model.LiteralKind
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.catalog.CatalogFieldInfo
 import ui.builder.model.catalog.fieldAtPath
@@ -20,14 +36,19 @@ import ui.builder.model.mutable.MutableBuilderComparison
 import ui.builder.model.mutable.MutableBuilderCondition
 import ui.builder.model.mutable.MutableConditionNode
 import ui.builder.model.selection.SelectionStep
+import ui.builder.selection.SideTypes
+import ui.components.SecondaryButton
 import ui.components.TinyButton
+import ui.components.ToggleButton
+import ui.theme.dimens.ControlDimens
 
 /**
- * The editor for one condition row — simple or computed — with the side pickers that decide which.
+ * C-16: the editor for one condition row — simple or computed. Fields on one line (Left value, Operator,
+ * "Right value · DSL"), then NOT, ignoreCase, "Expression options…" and "Remove condition".
  *
  * There is no "make it a comparison" button here, and no way back either, because neither is a thing
- * the author does: they pick what a *side* is, and the row's DSL form follows. `RowForm` states that
- * rule; this renders it.
+ * the author does: they pick what a *side* is (under "Expression options…"), and the row's DSL form
+ * follows. `RowForm` states that rule; this renders it.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
@@ -49,41 +70,63 @@ internal fun ConditionEditor(
         ?: fields.fieldAtPath(segments = condition.field.split(PATH_SEPARATOR))
     val fieldType = fieldInfo?.type ?: "text"
     val blocked = RowForm.blockedPromotion(condition = condition)
+    var expressionOptions by remember(condition.id) { mutableStateOf(value = false) }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        DslEcho(text = conditionEcho(condition = condition))
-
-        ConditionLeftSide(
+    fun promote(kind: OperandRules.OperandKind, side: SelectionStep) {
+        promoteSide(
             condition = condition,
             state = state,
             fields = fields,
+            kind = kind,
+            side = side,
+            onEdited = onEdited,
+            onSelect = onSelect,
+            onMessage = onMessage,
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP),
+    ) {
+        SimpleFieldsRow(
+            condition = condition,
             scalarFields = scalarFields,
-            blocked = blocked,
-            onEdited = onEdited,
-            onSelect = onSelect,
-            onMessage = onMessage,
-        )
-
-        OperatorField(
-            condition = condition,
             fieldInfo = fieldInfo,
             fieldType = fieldType,
             onEdited = onEdited,
         )
-
-        ConditionRightSide(
-            condition = condition,
-            state = state,
-            fields = fields,
-            fieldInfo = fieldInfo,
-            fieldType = fieldType,
-            blocked = blocked,
-            onEdited = onEdited,
-            onSelect = onSelect,
-            onMessage = onMessage,
+        val textish = OperatorOptions.isTextType(fieldType = fieldType) || fieldType == "string_set"
+        EditorOptionsRow(
+            negated = condition.negated,
+            onNegatedChange = { value ->
+                condition.negated = value
+                onEdited()
+            },
+            ignoreCase = condition.ignoreCase,
+            ignoreCaseReason = if (textish) {
+                null
+            } else {
+                "Only meaningful on text — folding case leaves a $fieldType untouched."
+            },
+            onIgnoreCaseChange = { value ->
+                condition.ignoreCase = value
+                onEdited()
+            },
+            expressionOptions = expressionOptions,
+            onExpressionOptions = { expressionOptions = !expressionOptions },
+            onRemove = {
+                removeCondition(state = state, id = condition.id, onEdited = onEdited, onMessage = onMessage)
+            },
         )
-
-        ConditionModifiers(condition = condition, fieldType = fieldType, onEdited = onEdited)
+        if (expressionOptions) {
+            ExpressionKinds(
+                left = OperandRules.OperandKind.FIELD,
+                right = if (condition.valueKind == LiteralKind.RAW) null else OperandRules.OperandKind.VALUE,
+                disabledReason = blocked,
+                onSelect = ::promote,
+            )
+        }
     }
 }
 
@@ -99,43 +142,95 @@ private fun fieldOptions(scalarFields: List<CatalogFieldInfo>, selected: String)
 /** How a dotted path is spelled, both in the DSL and in a flat schema key. */
 private const val PATH_SEPARATOR: Char = '.'
 
-/** The left side of a simple condition: the kind picker, then the field it names. */
-@Suppress("FunctionNaming", "LongParameterList")
+/** A simple condition's Left value, Operator and Right value. */
+@Suppress("FunctionNaming")
 @Composable
-private fun ConditionLeftSide(
+private fun SimpleFieldsRow(
     condition: MutableBuilderCondition,
-    state: BuilderEditorState,
-    fields: BuilderCatalog,
     scalarFields: List<CatalogFieldInfo>,
-    blocked: String?,
+    fieldInfo: CatalogFieldInfo?,
+    fieldType: String,
     onEdited: () -> Unit,
-    onSelect: (List<SelectionStep>) -> Unit,
-    onMessage: (String) -> Unit,
 ) {
-    InspectorSection(title = "Left side")
-    OperandKindPicker(
-        current = OperandRules.OperandKind.FIELD,
-        disabledReason = blocked,
-        onSelect = { kind ->
-            promoteSide(
-                condition = condition,
-                state = state,
-                fields = fields,
-                kind = kind,
-                side = SelectionStep.Left,
-                onEdited = onEdited,
-                onSelect = onSelect,
-                onMessage = onMessage,
-            )
-        },
-    )
-    InspectorField(label = "Field", hint = "${scalarFields.size} comparable paths") {
+    EditorFieldsRow { slot ->
+        LeftValueField(condition = condition, scalarFields = scalarFields, slot = slot, onEdited = onEdited)
+        OperatorField(
+            condition = condition,
+            fieldInfo = fieldInfo,
+            fieldType = fieldType,
+            slot = slot,
+            onEdited = onEdited,
+        )
+        RightValueField(
+            condition = condition,
+            fieldInfo = fieldInfo,
+            fieldType = fieldType,
+            slot = slot,
+            onEdited = onEdited,
+        )
+    }
+}
+
+/** Where [EditorFieldsRow] puts one field: its modifier for a value or the operator, and its label lines. */
+private class FieldSlot(val value: Modifier, val operator: Modifier, val labelLines: Int)
+
+/**
+ * C-16's first row: the three labelled fields side by side, the operator narrower than the two values. Narrower
+ * than [ControlDimens.EDITOR_FIELDS_MIN_WIDTH] (the side Inspector) they stack, each at full width, so no label
+ * breaks inside a word and no select shrinks to "mo…".
+ */
+@Suppress("FunctionNaming")
+@Composable
+private fun EditorFieldsRow(content: @Composable (FieldSlot) -> Unit) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (maxWidth < ControlDimens.EDITOR_FIELDS_MIN_WIDTH) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP),
+            ) {
+                content(FieldSlot(value = Modifier.fillMaxWidth(), operator = Modifier.fillMaxWidth(), labelLines = 1))
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+            ) {
+                content(
+                    FieldSlot(
+                        value = Modifier.weight(weight = VALUE_WEIGHT),
+                        operator = Modifier.weight(weight = OPERATOR_WEIGHT),
+                        labelLines = SIDE_BY_SIDE_LABEL_LINES,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** The left side of a simple condition: the field it names. */
+@Suppress("FunctionNaming")
+@Composable
+private fun LeftValueField(
+    condition: MutableBuilderCondition,
+    scalarFields: List<CatalogFieldInfo>,
+    slot: FieldSlot,
+    onEdited: () -> Unit,
+) {
+    InspectorField(
+        label = "Left value",
+        hint = "${scalarFields.size} comparable paths",
+        modifier = slot.value,
+        labelLines = slot.labelLines,
+    ) {
         DropdownSelector(
+            label = "Left value",
             selected = condition.field,
             options = fieldOptions(scalarFields = scalarFields, selected = condition.field),
             onSelected = { selected ->
                 condition.field = selected
                 val chosen = scalarFields.firstOrNull { it.id == selected }
+                condition.valueType = chosen?.type
                 val allowed = OperatorOptions.forCatalogField(
                     fieldId = selected,
                     fieldType = chosen?.type ?: "text",
@@ -151,41 +246,32 @@ private fun ConditionLeftSide(
     }
 }
 
-/** The right side of a simple condition: the kind picker, then the typed value. */
-@Suppress("FunctionNaming", "LongParameterList")
+/** The right side of a simple condition: the typed value, or the code-only note for a list kept as written. */
+@Suppress("FunctionNaming")
 @Composable
-private fun ConditionRightSide(
+private fun RightValueField(
     condition: MutableBuilderCondition,
-    state: BuilderEditorState,
-    fields: BuilderCatalog,
     fieldInfo: CatalogFieldInfo?,
     fieldType: String,
-    blocked: String?,
+    slot: FieldSlot,
     onEdited: () -> Unit,
-    onSelect: (List<SelectionStep>) -> Unit,
-    onMessage: (String) -> Unit,
 ) {
-    InspectorSection(title = "Right side")
-    OperandKindPicker(
-        current = OperandRules.OperandKind.VALUE,
-        disabledReason = blocked,
-        onSelect = { kind ->
-            promoteSide(
-                condition = condition,
-                state = state,
-                fields = fields,
-                kind = kind,
-                side = SelectionStep.Right,
-                onEdited = onEdited,
-                onSelect = onSelect,
-                onMessage = onMessage,
-            )
-        },
-    )
-    InspectorField(label = "Value", hint = fieldInfo?.format?.ifBlank { null }) {
+    InspectorField(
+        label = "Right value · DSL",
+        hint = fieldInfo?.format?.ifBlank { null },
+        modifier = slot.value,
+        labelLines = slot.labelLines,
+    ) {
+        if (condition.valueKind == LiteralKind.RAW) {
+            CodeListEditor(condition = condition, onEdited = onEdited)
+            return@InspectorField
+        }
         TypedValueEditor(
             condition = condition,
-            onChanged = onEdited,
+            onChanged = {
+                condition.valueType = fieldInfo?.type
+                onEdited()
+            },
             fieldType = fieldType,
             valueHint = fieldInfo?.format.orEmpty(),
             modifier = Modifier.fillMaxWidth(),
@@ -193,13 +279,33 @@ private fun ConditionRightSide(
     }
 }
 
-/** The operator list, always including the one the row actually has. */
+/** A list the row cannot hold, edited as code and read back as the value of this very condition. */
+@Suppress("FunctionNaming")
+@Composable
+private fun CodeListEditor(condition: MutableBuilderCondition, onEdited: () -> Unit) {
+    val support = LocalCodeSupport.current
+    CodeTextEditor(
+        text = condition.value,
+        reason = RowForm.CODE_ONLY_LIST_REASON,
+        read = { draft -> support.readConditionValue(condition.field, condition.operator, draft) },
+        onRead = { value ->
+            if (value != condition.value) {
+                condition.writeCode(text = value)
+                onEdited()
+            }
+        },
+        label = null,
+    )
+}
+
+/** The operator select, always including the one the row actually has. */
 @Suppress("FunctionNaming")
 @Composable
 private fun OperatorField(
     condition: MutableBuilderCondition,
     fieldInfo: CatalogFieldInfo?,
     fieldType: String,
+    slot: FieldSlot,
     onEdited: () -> Unit,
 ) {
     val allowed = OperatorOptions.forCatalogField(
@@ -214,58 +320,123 @@ private fun OperatorField(
     } else {
         allowed + condition.operator
     }
-    InspectorField(label = "Operator", hint = "what a $fieldType allows") {
-        InspectorOptions(
-            options = shown,
-            selected = condition.operator,
-            onSelect = { selected ->
-                condition.operator = selected
-                onEdited()
-            },
-        )
-    }
-    if (fieldType == "text") {
-        InspectorNote(text = "Ordering operators are absent: the engine rejects > on text.")
-    }
+    OperatorSelect(
+        options = shown,
+        selected = condition.operator,
+        hint = "what a $fieldType allows",
+        slot = slot,
+        onSelect = { selected ->
+            condition.operator = selected
+            onEdited()
+        },
+    )
 }
 
-/** `not` and `ignoreCase`, the latter disabled with its reason where folding case changes nothing. */
+/** The "Operator" field of both row editors. */
 @Suppress("FunctionNaming")
 @Composable
-private fun ConditionModifiers(
-    condition: MutableBuilderCondition,
-    fieldType: String,
-    onEdited: () -> Unit,
+private fun OperatorSelect(
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    slot: FieldSlot,
+    hint: String? = null,
 ) {
-    val textish = OperatorOptions.isTextType(fieldType = fieldType) || fieldType == "string_set"
-    InspectorSection(title = "Modifiers")
-    InspectorToggle(
-        label = "not",
-        checked = condition.negated,
-        onCheckedChange = { value ->
-            condition.negated = value
-            onEdited()
-        },
-        hint = "negate this condition",
-    )
-    InspectorToggle(
-        label = "ignoreCase",
-        checked = condition.ignoreCase,
-        enabled = textish,
-        onCheckedChange = { value ->
-            condition.ignoreCase = value
-            onEdited()
-        },
-        hint = if (textish) {
-            "compares without regard to case"
-        } else {
-            "only meaningful on text — folding case leaves a $fieldType untouched"
-        },
-    )
+    InspectorField(
+        label = "Operator",
+        hint = hint,
+        modifier = slot.operator,
+        labelLines = slot.labelLines,
+    ) {
+        DropdownSelector(
+            label = "Operator",
+            selected = selected,
+            options = options,
+            onSelected = onSelect,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 /**
- * The editor for a comparison row: two operand cards around a symbolic operator.
+ * C-16's second row: the NOT toggle, `ignoreCase` (disabled where it changes nothing, the reason in a note under
+ * the row), "Expression options…", and "Remove condition" at the end.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Suppress("FunctionNaming", "LongParameterList")
+@Composable
+private fun EditorOptionsRow(
+    negated: Boolean,
+    onNegatedChange: (Boolean) -> Unit,
+    ignoreCase: Boolean,
+    ignoreCaseReason: String?,
+    onIgnoreCaseChange: (Boolean) -> Unit,
+    expressionOptions: Boolean,
+    onExpressionOptions: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    // Wraps in the side Inspector instead of cutting "Expression options…" off.
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+    ) {
+        ToggleButton(label = "NOT", checked = negated, onCheckedChange = onNegatedChange)
+        ToggleButton(
+            label = "ignoreCase",
+            checked = ignoreCase,
+            // A read flag stays clearable.
+            enabled = ignoreCase || ignoreCaseReason == null,
+            disabledReason = ignoreCaseReason,
+            onCheckedChange = onIgnoreCaseChange,
+        )
+        TinyButton(
+            text = if (expressionOptions) "Hide expression options" else "Expression options…",
+            onClick = onExpressionOptions,
+        )
+        Spacer(modifier = Modifier.weight(weight = 1f))
+        SecondaryButton(text = "Remove condition", onClick = onRemove, flat = true, danger = true)
+    }
+    // Visible, not only in the tooltip: a disabled button takes no keyboard focus, so a tooltip alone hides it.
+    ignoreCaseReason?.let { reason -> InspectorNote(text = "ignoreCase: $reason") }
+}
+
+/**
+ * "Expression options…": what each side is. Picking a computed kind turns a simple condition into a
+ * comparison; a null side is one that cannot be switched (code-only text).
+ */
+@Suppress("FunctionNaming")
+@Composable
+private fun ExpressionKinds(
+    left: OperandRules.OperandKind?,
+    right: OperandRules.OperandKind?,
+    onSelect: (OperandRules.OperandKind, SelectionStep) -> Unit,
+    disabledReason: String? = null,
+) {
+    EditorFieldsRow { slot ->
+        left?.let { kind ->
+            InspectorField(label = "Left value is", modifier = slot.value) {
+                OperandKindPicker(
+                    current = kind,
+                    disabledReason = disabledReason,
+                    onSelect = { picked -> onSelect(picked, SelectionStep.Left) },
+                )
+            }
+        }
+        right?.let { kind ->
+            InspectorField(label = "Right value is", modifier = slot.value) {
+                OperandKindPicker(
+                    current = kind,
+                    disabledReason = disabledReason,
+                    onSelect = { picked -> onSelect(picked, SelectionStep.Right) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * C-16 for a comparison row: two operand cards around a symbolic operator.
  *
  * The row goes back to a simple condition on its own once both sides are plain again — `RowForm`
  * re-derives after every operand edit — so there is nothing to press for that either.
@@ -274,120 +445,118 @@ private fun ConditionModifiers(
 @Composable
 internal fun ComparisonEditor(
     comparison: MutableBuilderComparison,
+    state: BuilderEditorState,
     fields: BuilderCatalog,
     onEdited: () -> Unit,
     onSelect: (List<SelectionStep>) -> Unit,
+    onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        DslEcho(text = comparisonEcho(comparison = comparison))
+    var expressionOptions by remember(comparison.id) { mutableStateOf(value = false) }
 
-        ComparisonSide(
-            title = "Left side",
-            operand = comparison.left,
-            fields = fields,
-            onOperandChanged = { value ->
-                comparison.left = value
-                onEdited()
-            },
-            onDrill = { onSelect(listOf(SelectionStep.Left)) },
-        )
-
-        InspectorField(label = "Operator") {
-            InspectorOptions(
-                options = OperandRules.operatorsFor(
-                    left = comparison.left,
-                    right = comparison.right,
-                    fields = fields,
-                ),
-                selected = comparison.operator,
-                onSelect = { selected ->
-                    comparison.operator = selected
-                    onEdited()
-                },
-            )
-        }
-        InspectorNote(
-            text = "Symbolic spellings only: a computed operand takes the value-expression path, and a " +
-                "named operator there would be read as a plain field comparison.",
-        )
-
-        ComparisonSide(
-            title = "Right side",
-            operand = comparison.right,
-            fields = fields,
-            onOperandChanged = { value ->
-                comparison.right = value
-                onEdited()
-            },
-            onDrill = { onSelect(listOf(SelectionStep.Right)) },
-        )
-
-        ComparisonModifiers(comparison = comparison, fields = fields, onEdited = onEdited)
-
-        InspectorNote(
-            text = "Make the left a plain Field and the right a plain Value and this row becomes a " +
-                "simple condition again, with the named operators available.",
-        )
+    fun setSide(side: SelectionStep, value: BuilderOperand) {
+        if (side == SelectionStep.Left) comparison.left = value else comparison.right = value
+        SideTypes.retype(comparison = comparison, catalog = fields)
+        onEdited()
     }
-}
 
-/** One side of a comparison: what kind it is, and the card that drills into it. */
-@Suppress("FunctionNaming", "LongParameterList")
-@Composable
-private fun ComparisonSide(
-    title: String,
-    operand: BuilderOperand,
-    fields: BuilderCatalog,
-    onOperandChanged: (BuilderOperand) -> Unit,
-    onDrill: () -> Unit,
-) {
-    InspectorSection(title = title)
-    OperandKindPicker(
-        current = OperandRules.kindOf(operand = operand),
-        onSelect = { kind ->
-            onOperandChanged(
-                OperandRules.defaultOperand(kind = kind, fields = fields, previous = operand),
-            )
-            onDrill()
-        },
-    )
-    OperandCard(operand = operand, onDrill = onDrill)
-}
-
-/** `not` and `ignoreCase` for a comparison row. */
-@Suppress("FunctionNaming")
-@Composable
-private fun ComparisonModifiers(
-    comparison: MutableBuilderComparison,
-    fields: BuilderCatalog,
-    onEdited: () -> Unit,
-) {
-    InspectorSection(title = "Modifiers")
-    InspectorToggle(
-        label = "not",
-        checked = comparison.negated,
-        onCheckedChange = { value ->
-            comparison.negated = value
-            onEdited()
-        },
-        hint = "negate this row",
-    )
-    InspectorToggle(
-        label = "ignoreCase",
-        checked = comparison.ignoreCase,
-        enabled = OperandRules.supportsIgnoreCase(
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP),
+    ) {
+        ComparisonFieldsRow(comparison = comparison, fields = fields, onEdited = onEdited, onSelect = onSelect)
+        val ignoreCaseAllowed = OperandRules.supportsIgnoreCase(
             left = comparison.left,
             right = comparison.right,
             fields = fields,
-        ),
-        onCheckedChange = { value ->
-            comparison.ignoreCase = value
-            onEdited()
-        },
-        hint = "the only way to compare a computed text value without regard to case",
-    )
+        )
+        EditorOptionsRow(
+            negated = comparison.negated,
+            onNegatedChange = { value ->
+                comparison.negated = value
+                onEdited()
+            },
+            ignoreCase = comparison.ignoreCase,
+            ignoreCaseReason = if (ignoreCaseAllowed) {
+                null
+            } else {
+                "Only for text: a number, a boolean or a list has no case."
+            },
+            onIgnoreCaseChange = { value ->
+                comparison.ignoreCase = value
+                onEdited()
+            },
+            expressionOptions = expressionOptions,
+            onExpressionOptions = { expressionOptions = !expressionOptions },
+            onRemove = {
+                removeCondition(state = state, id = comparison.id, onEdited = onEdited, onMessage = onMessage)
+            },
+        )
+        if (expressionOptions) {
+            ExpressionKinds(
+                left = OperandRules.kindOf(operand = comparison.left),
+                right = OperandRules.kindOf(operand = comparison.right),
+                onSelect = { kind, side ->
+                    val previous = if (side == SelectionStep.Left) comparison.left else comparison.right
+                    setSide(
+                        side = side,
+                        value = OperandRules.defaultOperand(kind = kind, fields = fields, previous = previous),
+                    )
+                    onSelect(listOf(side))
+                },
+            )
+            InspectorNote(
+                text = "Symbolic spellings only: a computed operand takes the value-expression path, and a " +
+                    "named operator there would be read as a plain field comparison. Make the left a plain " +
+                    "Field and the right a plain Value and this row becomes a simple condition again.",
+            )
+        }
+    }
 }
+
+/** A comparison's fields: each side as a card that drills into it, the symbolic operator between. */
+@Suppress("FunctionNaming")
+@Composable
+private fun ComparisonFieldsRow(
+    comparison: MutableBuilderComparison,
+    fields: BuilderCatalog,
+    onEdited: () -> Unit,
+    onSelect: (List<SelectionStep>) -> Unit,
+) {
+    EditorFieldsRow { slot ->
+        InspectorField(label = "Left value", modifier = slot.value) {
+            OperandCard(
+                operand = comparison.left,
+                onDrill = { onSelect(listOf(SelectionStep.Left)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        OperatorSelect(
+            options = OperandRules.operatorsFor(left = comparison.left, right = comparison.right, fields = fields),
+            selected = comparison.operator,
+            onSelect = { selected ->
+                comparison.operator = selected
+                onEdited()
+            },
+            slot = slot,
+        )
+        InspectorField(label = "Right value · DSL", modifier = slot.value) {
+            OperandCard(
+                operand = comparison.right,
+                onDrill = { onSelect(listOf(SelectionStep.Right)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** Share of the fields row for a value; the operator takes [OPERATOR_WEIGHT] (`select` is narrower in C-16). */
+private const val VALUE_WEIGHT: Float = 1f
+
+private const val OPERATOR_WEIGHT: Float = 0.6f
+
+/** A simple condition's three fields all carry hints; two lines each keeps their controls level. */
+private const val SIDE_BY_SIDE_LABEL_LINES: Int = 2
 
 /** A parenthesised group: how it joins, whether it is negated, and what is inside it. */
 @Suppress("FunctionNaming")
@@ -397,6 +566,7 @@ internal fun GroupEditor(
     state: BuilderEditorState,
     onEdited: () -> Unit,
     onSelectNode: (String) -> Unit,
+    onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -431,8 +601,7 @@ internal fun GroupEditor(
             TinyButton(
                 text = "Ungroup",
                 onClick = {
-                    state.ungroup(id = group.id)
-                    onEdited()
+                    ungroupOrRefuse(state = state, groupId = group.id, onEdited = onEdited, onMessage = onMessage)
                 },
             )
             TinyButton(
@@ -488,6 +657,7 @@ private fun promoteSide(
     } else {
         comparison.right = replacement
     }
+    SideTypes.retype(comparison = comparison, catalog = fields)
     val replaced = state.replaceNode(
         id = condition.id,
         replacement = MutableConditionNode.ComparisonLeaf(inner = comparison),
@@ -498,38 +668,16 @@ private fun promoteSide(
     }
 }
 
-private fun conditionEcho(condition: MutableBuilderCondition): String {
-    val not = if (condition.negated) "not " else ""
-    val ignoreCase = if (condition.ignoreCase) " ignoreCase" else ""
-    val value = when {
-        condition.listItems.isNotEmpty() -> condition.listItems.joinToString(
-            separator = ", ",
-            prefix = "[",
-            postfix = "]",
-        ) { item -> "\"$item\"" }
-
-        condition.valueTo.isNotBlank() -> "${condition.value} ${condition.valueTo}"
-        else -> condition.value
-    }
-    return "$not${condition.field} ${condition.operator} $value$ignoreCase"
-}
-
-private fun comparisonEcho(comparison: MutableBuilderComparison): String {
-    val not = if (comparison.negated) "not " else ""
-    val ignoreCase = if (comparison.ignoreCase) " ignoreCase" else ""
-    val left = OperandText.toDsl(operand = comparison.left)
-    val right = OperandText.toDsl(operand = comparison.right)
-    return "$not$left ${comparison.operator} $right$ignoreCase"
-}
-
 private fun nodeSummary(node: MutableConditionNode): String {
     return when (node) {
-        is MutableConditionNode.Leaf ->
-            "${node.inner.field} ${node.inner.operator} ${node.inner.value}"
+        is MutableConditionNode.Leaf -> BuilderToRuleDsl.renderConditionLine(cond = node.inner)
 
-        is MutableConditionNode.ComparisonLeaf ->
+        is MutableConditionNode.ComparisonLeaf -> if (BuilderToRuleDsl.isBarePredicate(comparison = node.inner)) {
+            OperandText.toLabel(operand = node.inner.left)
+        } else {
             OperandText.toLabel(operand = node.inner.left) + " ${node.inner.operator} " +
                 OperandText.toLabel(operand = node.inner.right)
+        }
 
         is MutableConditionNode.Group -> "( ${node.nodes.size} conditions )"
     }

@@ -3,16 +3,19 @@ package ui.builder
 import ruleengine.evaluator.compiled.AggregateFunctionName
 import ruleengine.evaluator.compiled.DslFunctions
 import ruleengine.evaluator.compiled.FunctionResultKind
+import ui.builder.model.BuilderFilter
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathStep
 import ui.builder.model.BuilderTerm
+import ui.builder.model.LiteralKind
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.catalog.CatalogFieldInfo
 import ui.builder.model.catalog.fieldAtPath
-import ui.builder.model.catalog.fieldsAtPath
 import ui.builder.model.catalog.scalarPaths
 import ui.builder.model.firstPath
+import ui.builder.model.join
 import ui.builder.model.names
+import ui.builder.model.writtenKind
 
 
 /**
@@ -33,6 +36,9 @@ object OperandRules {
         AGGREGATE(badge = "Σ", label = "Aggregate"),
         CALCULATION(badge = "±", label = "Calculation"),
         FUNCTION(badge = "ƒ", label = "Function"),
+
+        /** A [BuilderOperand.Raw]: shown, never offered — nothing can be switched *to* code-only text. */
+        CODE(badge = "</>", label = "Code only"),
     }
 
     fun kindOf(operand: BuilderOperand): OperandKind = when (operand) {
@@ -43,6 +49,7 @@ object OperandRules {
         is BuilderOperand.Aggregate -> OperandKind.AGGREGATE
         is BuilderOperand.Calc -> OperandKind.CALCULATION
         is BuilderOperand.Call -> OperandKind.FUNCTION
+        is BuilderOperand.Raw -> OperandKind.CODE
     }
 
     /**
@@ -70,14 +77,20 @@ object OperandRules {
         } else {
             resultKind(operand = operand) != FunctionResultKind.BOOLEAN
         }
-        is BuilderOperand.Literal ->
-            operand.numeric || operand.text.isBlank() || operand.text.trim().toDoubleOrNull() != null
+        // A read text stays text, whatever it looks like.
+        is BuilderOperand.Literal -> operand.writtenKind != LiteralKind.TEXT && (
+            operand.kind == LiteralKind.NUMBER ||
+                operand.text.isBlank() ||
+                OperandText.readsAsNumber(text = operand.text)
+            )
         is BuilderOperand.FieldRef -> {
-            val leaf = fields.fieldAtPath(segments = operand.path.names)
+            val leaf = fieldAt(fields = fields, path = operand.path)
             // An undeclared path cannot be ruled out, so it stays eligible.
             leaf == null || OperatorOptions.isNumericType(fieldType = leaf.type) ||
                 OperatorOptions.isStructureType(fieldType = leaf.type)
         }
+        // Raw text is not typed here, so it cannot be ruled out either.
+        is BuilderOperand.Raw -> true
     }
 
     /** True when the operand is certainly numeric, which drives the operator list. */
@@ -90,14 +103,16 @@ object OperandRules {
                 resultKind(operand = operand) == FunctionResultKind.NUMERIC
             }
             is BuilderOperand.ListLiteral -> false
-            is BuilderOperand.Literal -> operand.numeric || operand.text.trim().toDoubleOrNull() != null
-            is BuilderOperand.FieldRef -> fields.fieldAtPath(segments = operand.path.names)
+            is BuilderOperand.Literal -> operand.writtenKind != LiteralKind.TEXT &&
+                (operand.kind == LiteralKind.NUMBER || OperandText.readsAsNumber(text = operand.text))
+            is BuilderOperand.FieldRef -> fieldAt(fields = fields, path = operand.path)
                 // An untyped variable counts as numeric so the row still offers ordering
                 // comparisons; the engine places no type restriction on one either.
                 ?.let {
                     OperatorOptions.isNumericType(fieldType = it.type) ||
                         OperatorOptions.isVariableType(fieldType = it.type)
                 } ?: false
+            is BuilderOperand.Raw -> false
         }
 
     /**
@@ -140,7 +155,7 @@ object OperandRules {
             return true
         }
         val leaf = (operand as? BuilderOperand.FieldRef)
-            ?.let { ref -> fields.fieldAtPath(segments = ref.path.names) }
+            ?.let { ref -> fieldAt(fields = fields, path = ref.path) }
             ?: return false
         return OperatorOptions.isListVariableType(fieldType = leaf.type)
     }
@@ -169,8 +184,28 @@ object OperandRules {
         } else {
             resultKind(operand = operand) == FunctionResultKind.BOOLEAN
         }
-        is BuilderOperand.Literal -> operand.text.trim() == "true" || operand.text.trim() == "false"
+        is BuilderOperand.Literal -> operand.writtenKind != LiteralKind.TEXT &&
+            (operand.text.trim() == "true" || operand.text.trim() == "false")
         else -> false
+    }
+
+    /** True when a filter with [operator] may carry `ignoreCase`. */
+    fun filterSupportsIgnoreCase(operator: String): Boolean {
+        return operator in OperatorOptions.COMPARISON_TEXT
+    }
+
+    /**
+     * [filter] with [operator], dropping `ignoreCase` where the engine rejects it.
+     *
+     * Only `==` and `!=` compile a filter as a comparison; every other operator takes the named form,
+     * which refuses `ignoreCase`. Keeping the flag across the switch would write a rule that does not
+     * compile.
+     */
+    fun withFilterOperator(filter: BuilderFilter, operator: String): BuilderFilter {
+        return filter.copy(
+            operator = operator,
+            ignoreCase = filter.ignoreCase && filterSupportsIgnoreCase(operator = operator),
+        )
     }
 
     /**
@@ -197,17 +232,11 @@ object OperandRules {
 
         // A literal keeps what was typed when there was a literal to keep.
         OperandKind.VALUE -> previous as? BuilderOperand.Literal
-            ?: BuilderOperand.Literal(text = "", numeric = false)
+            ?: BuilderOperand.Literal(text = "")
 
         OperandKind.AGGREGATE -> BuilderOperand.Aggregate(
             function = "count",
-            path = previous.firstPath ?: listOf(
-                BuilderPathStep(
-                    name = fields.firstOrNull { OperatorOptions.isStructureType(fieldType = it.type) }?.id
-                        ?: fields.firstOrNull()?.id
-                        ?: ""
-                )
-            ),
+            path = previous.firstPath ?: listOf(BuilderPathStep(name = firstCollectionName(fields = fields))),
         )
 
         // `abs` over the previous operand: the one call that is meaningful whatever was there
@@ -216,17 +245,43 @@ object OperandRules {
             function = "abs",
             args = listOf(previous.takeUnless { it is BuilderOperand.Call } ?: BuilderOperand.Literal(
                 text = "0",
-                numeric = true,
+                kind = LiteralKind.NUMBER,
             )),
         )
 
         OperandKind.CALCULATION -> BuilderOperand.Calc(
             terms = listOf(
                 BuilderTerm(operator = "", operand = previous.takeUnless { it is BuilderOperand.Calc }
-                    ?: BuilderOperand.Literal(text = "0", numeric = true)),
-                BuilderTerm(operator = "*", operand = BuilderOperand.Literal(text = "1", numeric = true)),
+                    ?: BuilderOperand.Literal(text = "0", kind = LiteralKind.NUMBER)),
+                BuilderTerm(operator = "*", operand = BuilderOperand.Literal(text = "1", kind = LiteralKind.NUMBER)),
             ),
         )
+
+        OperandKind.CODE -> previous
+    }
+
+    /** The first declared collection, else the first field: what a new aggregate counts. */
+    private fun firstCollectionName(fields: BuilderCatalog): String {
+        return fields.firstOrNull { OperatorOptions.isStructureType(fieldType = it.type) }?.id
+            ?: fields.firstOrNull()?.id
+            ?: ""
+    }
+
+    /**
+     * The definition [path] points at, or null when it is not fully declared. A path starting with a join reads
+     * its rows: the key, typed as the first input's collection declares it, and one number per input.
+     */
+    fun fieldAt(fields: BuilderCatalog, path: List<BuilderPathStep>): CatalogFieldInfo? {
+        val join = path.firstOrNull()?.join ?: return fields.fieldAtPath(segments = path.names)
+        val keyPath = join.inputs.first().source.path.names.dropLast(n = 1) + join.key
+        val rows = CatalogFieldInfo(
+            id = "",
+            type = "collection",
+            nestedFields = listOf(
+                CatalogFieldInfo(id = join.key, type = fields.fieldAtPath(segments = keyPath)?.type ?: "text"),
+            ) + join.inputs.map { input -> CatalogFieldInfo(id = input.alias, type = "decimal") },
+        )
+        return listOf(rows).fieldAtPath(segments = path.names)
     }
 
     /**
@@ -238,11 +293,11 @@ object OperandRules {
         path: List<BuilderPathStep>,
         depth: Int,
     ): List<CatalogFieldInfo> =
-        if (depth == 0) fields else fields.fieldsAtPath(segments = path.take(n = depth).names)
+        if (depth == 0) fields else fieldAt(fields = fields, path = path.take(n = depth))?.nestedFields.orEmpty()
 
     /** True when a further segment can be appended, i.e. the current leaf is a declared structure. */
     fun canAppendSegment(fields: BuilderCatalog, path: List<BuilderPathStep>): Boolean {
-        val leaf = fields.fieldAtPath(segments = path.names) ?: return false
+        val leaf = fieldAt(fields = fields, path = path) ?: return false
         return OperatorOptions.isStructureType(fieldType = leaf.type) && leaf.nestedFields.isNotEmpty()
     }
 
@@ -253,7 +308,7 @@ object OperandRules {
      * `string_set` has none and is exactly the case the two-argument `sortBy` exists for.
      */
     fun canSort(fields: BuilderCatalog, path: List<BuilderPathStep>, depth: Int): Boolean {
-        val segment = fields.fieldAtPath(segments = path.take(n = depth + 1).names) ?: return false
+        val segment = fieldAt(fields = fields, path = path.take(n = depth + 1)) ?: return false
         return OperatorOptions.isOrderableType(fieldType = segment.type)
     }
 
@@ -269,7 +324,7 @@ object OperandRules {
         fields: BuilderCatalog,
         path: List<BuilderPathStep>,
         depth: Int,
-    ): List<CatalogFieldInfo> = fields.fieldAtPath(segments = path.take(n = depth + 1).names)
+    ): List<CatalogFieldInfo> = fieldAt(fields = fields, path = path.take(n = depth + 1))
         ?.nestedFields?.scalarPaths()
         ?: emptyList()
 
@@ -298,7 +353,7 @@ object OperandRules {
         // An undeclared segment has no members to overlay, but the document half is still there and a
         // predicate may name it. Falling back to it keeps a filter on an undeclared collection editable,
         // which is the same permissiveness the engine applies to an undeclared root.
-        val members = fields.fieldAtPath(segments = path.take(n = depth + 1).names)?.nestedFields
+        val members = fieldAt(fields = fields, path = path.take(n = depth + 1))?.nestedFields
             ?: return fields
         // Shadowing compares both spellings: a document field the element also declares is hidden
         // whether the rule names it by id or by alias, which is what `ElementRuleContext` does.

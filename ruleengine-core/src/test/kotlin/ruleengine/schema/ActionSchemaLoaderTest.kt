@@ -35,5 +35,36 @@ class ActionSchemaLoaderTest {
     private fun oversizedContent(): String {
         return "a".repeat(n = FileInputSupport.DEFAULT_MAX_BYTES.toInt() + 1)
     }
-}
 
+    @Test
+    fun `an action declaring two argument types still loads, so the editor can show and fix it`() {
+        val yaml = """
+            actions:
+              audit:
+                argTypes: [string, integer]
+        """.trimIndent()
+
+        val schema = ActionSchemaLoader.loadFromString(content = yaml)
+
+        assertEquals(
+            expected = listOf(ActionArgType.STRING, ActionArgType.INTEGER),
+            actual = schema.actions.getValue(key = "audit").argTypes,
+        )
+    }
+
+    @Test
+    fun `an action declaring one or no argument type still loads`() {
+        val yaml = """
+            actions:
+              label:
+                argTypes: [string]
+              suppress:
+                argTypes: []
+        """.trimIndent()
+
+        val schema = ActionSchemaLoader.loadFromString(content = yaml)
+
+        assertEquals(expected = listOf(ActionArgType.STRING), actual = schema.actions.getValue(key = "label").argTypes)
+        assertEquals(expected = emptyList(), actual = schema.actions.getValue(key = "suppress").argTypes)
+    }
+}

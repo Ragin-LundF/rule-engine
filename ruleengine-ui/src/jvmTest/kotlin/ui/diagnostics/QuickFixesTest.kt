@@ -33,17 +33,17 @@ class QuickFixesTest {
 
     @Test
     fun `None fix returns text unchanged`() {
-        val rule = "rule \"x\" { when a equals 1 then label \"y\" }"
+        val rule = """rule "x" { when a equals 1 then label "y" }"""
         val result = QuickFixes.apply(fix = QuickFix.None, ruleText = rule)
         assertEquals(rule, result)
     }
 
     @Test
     fun `ReplaceToken replaces all occurrences`() {
-        val rule = "purpse contains \"rent\" and purpse equals \"food\""
+        val rule = """purpse contains "rent" and purpse equals "food""""
         val fix = QuickFix.ReplaceToken(label = "Replace", oldToken = "purpse", newToken = "purpose")
         val result = QuickFixes.apply(fix = fix, ruleText = rule)
-        assertEquals("purpose contains \"rent\" and purpose equals \"food\"", result)
+        assertEquals("""purpose contains "rent" and purpose equals "food"""", result)
     }
 
     @Test

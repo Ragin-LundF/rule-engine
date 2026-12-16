@@ -11,6 +11,7 @@ import ui.builder.model.BuilderPathStep
 import ui.builder.model.BuilderRule
 import ui.builder.model.BuilderTerm
 import ui.builder.model.BuilderVariable
+import ui.builder.model.LiteralKind
 import ui.builder.model.filter
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.pathOperand
@@ -60,7 +61,7 @@ class SelectionResolverTest {
                         nodeId = "cmp-1",
                         left = call,
                         operator = ">",
-                        right = BuilderOperand.Literal(text = "1000", numeric = true),
+                        right = BuilderOperand.Literal(text = "1000", kind = LiteralKind.NUMBER),
                     ),
                 ),
                 actions = emptyList(),
@@ -89,7 +90,7 @@ class SelectionResolverTest {
                             path = listOf(segment, BuilderPathStep(name = "amount")),
                         ),
                         operator = ">",
-                        right = BuilderOperand.Literal(text = "10000", numeric = true),
+                        right = BuilderOperand.Literal(text = "10000", kind = LiteralKind.NUMBER),
                     ),
                 ),
                 actions = emptyList(),

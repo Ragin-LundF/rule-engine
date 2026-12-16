@@ -11,14 +11,23 @@ sealed interface BuilderConditionNode {
     /** True when the node is wrapped in `not (...)`. */
     val negated: Boolean
 
-    /** A leaf condition row comparing a single field to a literal (`field operator value`). */
+    /**
+     * A leaf condition row comparing a single field to a literal (`field operator value`).
+     *
+     * [valueKind] is the kind [value] was read with, or null for a value typed into the Builder;
+     * [listItemKinds] runs parallel to [listItems] the same way.
+     */
     data class Condition(
         override val nodeId: String,
         val field: String,
         val operator: String,
         val value: String,
+        val valueKind: LiteralKind? = null,
         val valueTo: String = "",
         val listItems: List<String> = emptyList(),
+        val listItemKinds: List<LiteralKind?> = emptyList(),
+        /** Declared type of [field]; typed values (no kind) are written by it, see `OperandText.typedKind`. */
+        val valueType: String? = null,
         val ignoreCase: Boolean = false,
         override val negated: Boolean = false,
         override val joinToPrevious: String = "",

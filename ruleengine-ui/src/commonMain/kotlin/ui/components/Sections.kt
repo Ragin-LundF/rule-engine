@@ -3,16 +3,17 @@ package ui.components
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.Divider
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import ui.BorderColor
 import ui.TextSecondary
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
 
 /**
- * A section title label used as a header inside catalog panels.
+ * A section title label used as a header inside catalog panels: the prototype's `.cap` (11 px, uppercase,
+ * letter-spaced, `--sub`).
  */
 @Composable
 fun SectionTitle(
@@ -20,10 +21,10 @@ fun SectionTitle(
     modifier: Modifier = Modifier,
 ) {
     Text(
-        text = text,
-        style = MaterialTheme.typography.subtitle1,
+        text = text.uppercase(),
+        style = WorkbenchType.cap,
         color = TextSecondary,
-        modifier = modifier.padding(bottom = 8.dp),
+        modifier = modifier.padding(bottom = ControlDimens.ROW_GAP),
     )
 }
 
@@ -35,17 +36,14 @@ fun SectionTitle(
  * boxes read as one continuous list, which is the wrong reading whenever the sections answer different
  * questions — as the Builder's `when` and its outcomes do.
  *
- * [SECTION_GAP] is applied on top of whatever spacing the surrounding column already has, so the break
+ * The gap (`.gap`, 12 dp) is applied on top of whatever spacing the surrounding column already has, so the break
  * comes out at roughly three times any gap inside either section.
  */
 @Composable
 fun SectionDivider(modifier: Modifier = Modifier) {
     Divider(
         color = BorderColor,
-        thickness = 1.dp,
-        modifier = modifier.fillMaxWidth().padding(vertical = SECTION_GAP),
+        thickness = ControlDimens.BORDER,
+        modifier = modifier.fillMaxWidth().padding(vertical = ControlDimens.BLOCK_GAP),
     )
 }
-
-/** Breathing room either side of a [SectionDivider]. */
-private val SECTION_GAP = 12.dp

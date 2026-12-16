@@ -20,8 +20,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ui.BgElevated
 import ui.BgHover
 import ui.BorderColor
@@ -29,6 +27,9 @@ import ui.TextMuted
 import ui.TextPrimary
 import ui.TextSecondary
 import ui.autocompletion.model.CompletionItem
+import ui.theme.PanelType
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 
 /** Floating dropdown showing autocomplete suggestions. */
 @Composable
@@ -40,11 +41,11 @@ public fun AutoCompleteDropdown(
 ) {
     Column(
         modifier = modifier
-            .width(260.dp)
-            .shadow(8.dp, RoundedCornerShape(6.dp))
-            .clip(RoundedCornerShape(6.dp))
+            .width(PanelDimens.DROPDOWN_WIDTH)
+            .shadow(PanelDimens.DROPDOWN_ELEVATION, RoundedCornerShape(PanelDimens.RADIUS_6))
+            .clip(RoundedCornerShape(PanelDimens.RADIUS_6))
             .background(BgElevated)
-            .border(1.dp, BorderColor, RoundedCornerShape(6.dp)),
+            .border(ControlDimens.BORDER, BorderColor, RoundedCornerShape(PanelDimens.RADIUS_6)),
     ) {
         suggestions.forEachIndexed { idx, item ->
             SuggestionRow(
@@ -70,21 +71,21 @@ private fun SuggestionRow(item: CompletionItem, selected: Boolean, onSelect: () 
             .fillMaxWidth()
             .background(if (selected) BgHover else androidx.compose.ui.graphics.Color.Transparent)
             .clickable(onClick = onSelect)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = PanelDimens.SPACE_10, vertical = PanelDimens.SPACE_5),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_6),
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(3.dp))
+                .clip(RoundedCornerShape(PanelDimens.RADIUS_3))
                 .background(kindColor(item.kind).copy(alpha = 0.15f))
-                .padding(horizontal = 4.dp, vertical = 1.dp),
+                .padding(horizontal = PanelDimens.SPACE_4, vertical = PanelDimens.SPACE_1),
         ) {
             Text(
                 text = kindLabel(item.kind),
                 style = TextStyle(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
+                    fontSize = PanelType.DROPDOWN_BADGE,
                     fontWeight = FontWeight.Medium,
                     color = kindColor(item.kind),
                 ),
@@ -94,7 +95,7 @@ private fun SuggestionRow(item: CompletionItem, selected: Boolean, onSelect: () 
             text = item.label,
             style = TextStyle(
                 fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
+                fontSize = PanelType.DROPDOWN_LABEL,
                 color = if (selected) TextPrimary else TextSecondary,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             ),
@@ -105,7 +106,7 @@ private fun SuggestionRow(item: CompletionItem, selected: Boolean, onSelect: () 
                 text = item.hint,
                 style = TextStyle(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
+                    fontSize = PanelType.DROPDOWN_DETAIL,
                     color = TextMuted,
                 ),
             )
@@ -113,11 +114,11 @@ private fun SuggestionRow(item: CompletionItem, selected: Boolean, onSelect: () 
         if (selected) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(3.dp))
-                    .border(1.dp, BorderColor, RoundedCornerShape(3.dp))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                    .clip(RoundedCornerShape(PanelDimens.RADIUS_3))
+                    .border(ControlDimens.BORDER, BorderColor, RoundedCornerShape(PanelDimens.RADIUS_3))
+                    .padding(horizontal = PanelDimens.SPACE_4, vertical = PanelDimens.SPACE_1),
             ) {
-                Text("tab", style = TextStyle(fontSize = 9.sp, color = TextMuted))
+                Text("tab", style = TextStyle(fontSize = PanelType.DROPDOWN_BADGE, color = TextMuted))
             }
         }
     }

@@ -13,6 +13,7 @@ import ui.builder.model.BuilderRule
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.mutable.MutableBuilderCondition
 import ui.builder.model.mutable.MutableConditionNode
+import ui.builder.model.mutable.ungroup
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -458,7 +459,7 @@ class BuilderRoundTripTest {
     }
 
     @Test
-    fun `ungroup via state api and round-trip`() {
+    fun `ungroup is refused where removing the brackets would change precedence`() {
         val original = """
             rule "test" {
               when
@@ -470,16 +471,31 @@ class BuilderRoundTripTest {
         """.trimIndent()
 
         val state = builderStateFromDsl(original)
-        assertEquals(expected = 2, actual = state.conditionNodes.size)
+        val before = BuilderToRuleDsl.generate(state)
 
-        state.ungroup(id = state.conditionNodes[0].id)
+        val refusal = state.conditionNodes.ungroup(id = state.conditionNodes[0].id)
 
-        val generated = BuilderToRuleDsl.generate(state)
-        assertNotNull(generated)
-        assertTrue(!generated.contains("("), "Ungrouped DSL should not contain parentheses")
-        assertTrue(!generated.contains(")"), "Ungrouped DSL should not contain parentheses")
+        assertNotNull(refusal)
+        assertEquals(expected = before, actual = BuilderToRuleDsl.generate(state))
+    }
 
-        val result = parseAndValidate(generated)
-        assertTrue(result.isValid, "Ungrouped DSL should be valid: ${result.diagnostics}")
+    @Test
+    fun `not not on a row keeps both negations through a Visual edit`() {
+        val original = """
+            rule "test" {
+              when
+                not not amount >= 500
+                and not not (purpose contains "rent" or amount >= 9)
+              then
+                label "test"
+            }
+        """.trimIndent()
+
+        val generated = assertNotNull(BuilderToRuleDsl.generate(builderStateFromDsl(original)))
+
+        assertEquals(
+            expected = Parser(original).parseRules().single().condition,
+            actual = Parser(generated).parseRules().single().condition,
+        )
     }
 }

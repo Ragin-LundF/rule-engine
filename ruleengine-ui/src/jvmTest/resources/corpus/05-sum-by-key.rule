@@ -1,0 +1,103 @@
+# Corpus: long per-month expressions built from sumByKey.
+
+rule "c-sum-by-key-2" {
+  when
+    max(sumByKey("monthKey", ledger.sales.web.byMonth.net, ledger.sales.store.byMonth.net)) > 1000
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-sum-by-key-3" {
+  when
+    max(sumByKey("monthKey", ledger.sales.web.byMonth.net, ledger.sales.store.byMonth.net, ledger.sales.phone.byMonth.net)) > 1000
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-sum-by-key-4" {
+  when
+    max(sumByKey("monthKey", ledger.sales.web.byMonth.net, ledger.sales.store.byMonth.net, ledger.sales.phone.byMonth.net, ledger.sales.partner.byMonth.net)) > 1000
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-sum-by-key-5" {
+  when
+    max(sumByKey("monthKey", ledger.sales.web.byMonth.net, ledger.sales.store.byMonth.net, ledger.sales.phone.byMonth.net, ledger.sales.partner.byMonth.net, ledger.sales.kiosk.byMonth.net)) > 1000
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-sum-by-key-6" {
+  when
+    max(sumByKey("monthKey", ledger.sales.web.byMonth.net, ledger.sales.store.byMonth.net, ledger.sales.phone.byMonth.net, ledger.sales.partner.byMonth.net, ledger.sales.kiosk.byMonth.net, ledger.sales.mail.byMonth.net)) > 1000
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-sum-by-key-7" {
+  when
+    max(sumByKey("monthKey", ledger.sales.web.byMonth.net, ledger.sales.store.byMonth.net, ledger.sales.phone.byMonth.net, ledger.sales.partner.byMonth.net, ledger.sales.kiosk.byMonth.net, ledger.sales.mail.byMonth.net, ledger.sales.app.byMonth.net)) > 1000
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-sum-by-key-8" {
+  when
+    max(sumByKey("monthKey", ledger.sales.web.byMonth.net, ledger.sales.store.byMonth.net, ledger.sales.phone.byMonth.net, ledger.sales.partner.byMonth.net, ledger.sales.kiosk.byMonth.net, ledger.sales.mail.byMonth.net, ledger.sales.app.byMonth.net, ledger.sales.market.byMonth.net)) > 1000
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-sum-by-key-filtered" {
+  description "Sales of every closed month stay positive."
+
+  when
+    min(sumByKey("monthKey", ledger.sales.web.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.store.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.phone.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.partner.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.kiosk.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.mail.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.app.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.market.byMonth[monthKey in ledger.closedMonths].net)) >= 0
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-sum-by-key-ratio" {
+  description "Ad costs stay a small share of the sales in each month."
+
+  when
+    abs(sum(orEmpty(ledger.costs.ads.byMonth)[monthKey in ledger.closedMonths].net)) / sum(sumByKey("monthKey", ledger.sales.web.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.store.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.phone.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.partner.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.kiosk.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.mail.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.app.byMonth[monthKey in ledger.closedMonths].net, ledger.sales.market.byMonth[monthKey in ledger.closedMonths].net)) < 0.18
+
+  then
+    label "lean"
+}
+
+rule "c-sum-by-key-or-empty" {
+  description "No audited month has more than three items sent back."
+
+  when
+    max(sumByKey("monthKey", orEmpty(ledger.takeBacks.web.byMonth)[monthKey in ledger.auditedMonths].units, orEmpty(ledger.takeBacks.store.byMonth)[monthKey in ledger.auditedMonths].units, orEmpty(ledger.takeBacks.phone.byMonth)[monthKey in ledger.auditedMonths].units, orEmpty(ledger.takeBacks.partner.byMonth)[monthKey in ledger.auditedMonths].units, orEmpty(ledger.takeBacks.kiosk.byMonth)[monthKey in ledger.auditedMonths].units)) <= 3
+
+  then
+    label "few-sent-back"
+}
+
+rule "c-sum-by-key-mixed" {
+  when
+    count(sumByKey("monthKey", ledger.sales.web.byMonth[monthKey in ledger.closedMonths].net, orEmpty(ledger.costs.freight.byMonth).net, ledger.takeBacks.kiosk.byMonth.units)) >= 3
+
+  then
+    mark "monthly-check"
+}
+
+rule "c-sum-by-key-optional" {
+  when
+    min(sumByKey("monthKey", ledger.sales.web.byMonth.net, optional ledger.costs.ads.byMonth.net)) > 0
+
+  then
+    mark "monthly-check"
+}

@@ -26,7 +26,7 @@ fun RuleDiagramView(state: DiagramViewState) {
                     style = TextStyle(color = TextDesc, fontSize = 12.sp),
                 )
             }
-            state.rule?.let { rule -> SingleRuleDiagram(rule = rule) }
+            state.rule?.let { rule -> SingleRuleDiagram(rule = rule, number = 1, chosen = false) }
         }
     }
 }

@@ -9,7 +9,7 @@ import ruleengine.intellij.manifest.RuleProjectFiles
 /** Runs inside a headless IDE: proves the plugin loads there and core's classes work on its runtime. */
 class RuleHighlightingTest : BasePlatformTestCase() {
     fun testRuleFileIsHighlighted() {
-        val file = myFixture.configureByText("sample.rule", "rule \"r\" { when matches(x, \"a\") then stop }")
+        val file = myFixture.configureByText("sample.rule", """rule "r" { when matches(x, "a") then stop }""")
         val highlighter = SyntaxHighlighterFactory.getSyntaxHighlighter(file.language, project, file.virtualFile)
 
         assertInstanceOf(file, RuleFile::class.java)
@@ -17,7 +17,7 @@ class RuleHighlightingTest : BasePlatformTestCase() {
     }
 
     fun testSchemaFieldsAndActionsAreColoured() {
-        val ruleText = "rule \"r\" { when points > 1 then label \"x\" }"
+        val ruleText = """rule "r" { when points > 1 then label "x" }"""
         val rule = RuleProjectFiles.create(fixture = myFixture, ruleText = ruleText)
         myFixture.configureFromExistingVirtualFile(rule)
 

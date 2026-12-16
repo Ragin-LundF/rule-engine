@@ -112,9 +112,7 @@ object FieldSchemaLoader {
 
     private fun validateNormalizers(fieldName: FieldId, normalizers: List<NormalizerId>) {
         for (normalizerId in normalizers) {
-            runCatching {
-                NormalizerRegistry.default.get(id = normalizerId)
-            }.getOrElse {
+            if (normalizerId !in NormalizerRegistry.default.ids) {
                 throw SchemaLoadException(
                     path = Path.of(fieldName.value),
                     details = "Unknown normalizer '${normalizerId.value}' for field '${fieldName.value}'"

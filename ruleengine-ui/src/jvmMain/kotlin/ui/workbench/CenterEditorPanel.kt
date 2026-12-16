@@ -1,7 +1,7 @@
 package ui.workbench
 
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,34 +9,26 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.material.Divider
-import androidx.compose.material.DropdownMenu
-import androidx.compose.material.DropdownMenuItem
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import ruleengine.core.domain.dto.RuleBranch
 import ui.BgElevated
-import ui.BgHover
 import ui.BorderColor
-import ui.PrimaryBlue
-import ui.TextPrimary
 import ui.builder.board.BoardCanvas
 import ui.builder.model.BuilderRule
 import ui.builder.model.catalog.CatalogActionInfo
@@ -44,15 +36,15 @@ import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.selection.SelectionStep
 import ui.builder.outline.OutlineCanvas
 import ui.components.ModeTabs
-import ui.components.ToolbarButton
 import ui.components.header.AreaHeader
+import ui.components.header.CompactName
 import ui.components.header.model.ActionEmphasis
 import ui.components.header.model.BarDensity
 import ui.components.header.model.BindingMenuItem
 import ui.components.header.model.BindingSpec
 import ui.components.header.model.HeaderAction
+import ui.components.icons.WorkbenchIcons
 import ui.copyToClipboard
-import ui.diagrams.model.DiagramViewKind
 import ui.editor.rules.RuleEditorState
 import ui.editor.rules.RuleValidationRunner
 import ui.editor.rules.inheritedVariablesForOpenBuffer
@@ -62,18 +54,23 @@ import ui.editor.rules.model.ViewMode
 import ui.editor.rules.sections.MainEditorContentSection
 import ui.editor.rules.validateOpenEntry
 import ui.pickRuleFile
-import ui.saveDiagramAsPng
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
 import ui.workbench.export.RuleOverviewExport
 import ui.workbench.export.exportRuleOverview
 import ui.workbench.model.catalog.CatalogRule
 import ui.workbench.model.catalog.RuleTreeFile
+import ui.workbench.model.history.RowAnchor
+import ui.workbench.model.mode.AppArea
 import ui.workbench.model.mode.RuleMode
 import ui.workbench.model.mode.displayName
 import ui.workbench.model.mode.icon
 import ui.workbench.rules.RuleTablePanel
+import ui.workbench.rules.tableFiles
 import ui.workbench.rules.toViewMode
 import ui.workbench.workspace.RuleNavigator
 import ui.workbench.workspace.RuleWorkspaceColumn
+import ui.workbench.workspace.canvasPadding
 
 /**
  * Which rule file the Rules area is bound to, as the binding chip every area now has.
@@ -106,7 +103,7 @@ private fun ruleFileBinding(
             add(
                 element = BindingMenuItem(
                     id = relativePath,
-                    label = relativePath.substringAfterLast(delimiter = '/'),
+                    label = CompactName.distinct(path = relativePath, siblings = ruleFiles),
                     selected = !showAllRules && relativePath == selectedFile,
                     separatorBefore = offersAllFiles && index == 0,
                     sectionTitle = if (offersAllFiles || index > 0) null else "Rule files",
@@ -115,13 +112,13 @@ private fun ruleFileBinding(
         }
     }
 
-    val value = when {
+    // "All files" is no path, but reads as its own tooltip and has no basename to shorten.
+    val path = when {
         showAllRules -> "All files"
-        selectedFile != null -> selectedFile.substringAfterLast(delimiter = '/')
-        else -> ruleFiles.first().substringAfterLast(delimiter = '/')
+        else -> selectedFile ?: ruleFiles.first()
     }
 
-    return BindingSpec(label = "File", value = value, items = items)
+    return BindingSpec(path = path, siblings = ruleFiles, items = items)
 }
 
 /** The chip's id for "every rule file of this entry at once"; anything else is a relative path. */
@@ -140,7 +137,7 @@ fun CenterEditorPanel(
     catalogRules: List<CatalogRule> = emptyList(),
     onRuleSelected: (String) -> Unit = {},
     onAddRule: () -> Unit = {},
-    onRenameRule: (oldId: String, newId: String) -> Unit = { _, _ -> },
+    onRenameRule: (oldId: String, newId: String, description: String) -> String? = { _, _, _ -> null },
     catalogActions: List<CatalogActionInfo> = emptyList(),
     onBuilderDslChange: (String) -> Unit = {},
     /** Where a refused builder gesture explains itself; reaches the status bar. */
@@ -154,9 +151,17 @@ fun CenterEditorPanel(
     testContent: @Composable () -> Unit = {},
     ruleTreeFiles: List<RuleTreeFile> = emptyList(),
     onTreeRuleSelected: (relativePath: String, ruleId: String) -> Unit = { _, _ -> },
+    /** The navigator's links to other areas (file order, samples); recorded in the location history. */
+    onShowArea: (AppArea) -> Unit,
     /** The workspace pieces the Visual tab is built from; see [BuilderModeContent]. */
-    workspace: RuleWorkspaceSlots = RuleWorkspaceSlots(),
+    workspace: RuleWorkspaceSlots,
     modifier: Modifier = Modifier,
+    /** The binding chip's choice: a rule file, or null for all files of the entry. */
+    onOpenRuleFile: (relativePath: String?) -> Unit,
+    /** A leaf of the rule trees: opens that condition's editor. */
+    onOpenCondition: ((ruleId: String, anchor: RowAnchor) -> Unit)? = null,
+    /** A rule of the outcome map or field flow: opens it in the Builder. */
+    onOpenRule: ((ruleId: String) -> Unit)? = null,
 ) {
     val viewMode = ruleMode.toViewMode()
     val diagramGraphicsLayer = rememberGraphicsLayer()
@@ -164,7 +169,6 @@ fun CenterEditorPanel(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .clip(shape = RoundedCornerShape(size = 8.dp))
             .background(color = BgElevated),
     ) {
         RulesAreaHeader(
@@ -172,11 +176,18 @@ fun CenterEditorPanel(
             scope = scope,
             ruleMode = ruleMode,
             onRuleModeChange = onRuleModeChange,
-            ruleCount = allBuilderRules.size,
-            diagramGraphicsLayer = diagramGraphicsLayer,
+            onOpenRuleFile = onOpenRuleFile,
         )
 
-        Box(modifier = Modifier.weight(weight = 1f).padding(all = 16.dp)) {
+        // The Visual workspace is flush (its columns and canvas carry their own padding); other modes keep theirs.
+        val visual = viewMode == ViewMode.BUILDER || viewMode == ViewMode.BOARD
+        // Visual draws the trail inside its workspace column, right of the navigator, where `Esc` is handled.
+        if (!visual) {
+            workspace.contextBar()
+            Divider(color = BorderColor)
+        }
+        val modePadding = if (visual) Modifier else Modifier.padding(all = CanvasDimens.CANVAS_PADDING_COMPACT)
+        Box(modifier = Modifier.weight(weight = 1f).then(other = modePadding)) {
             CenterModeContent(
                 viewMode = viewMode,
                 state = state,
@@ -198,6 +209,10 @@ fun CenterEditorPanel(
                 onSelectNode = onSelectNode,
                 onSelectStatement = onSelectStatement,
                 onTreeRuleSelected = onTreeRuleSelected,
+                onShowArea = onShowArea,
+                onOpenRuleFile = onOpenRuleFile,
+                onOpenCondition = onOpenCondition,
+                onOpenRule = onOpenRule,
                 testContent = testContent,
                 workspace = workspace,
             )
@@ -226,7 +241,7 @@ private fun CenterModeContent(
     onRuleModeChange: (RuleMode) -> Unit,
     onRuleSelected: (String) -> Unit,
     onAddRule: () -> Unit,
-    onRenameRule: (oldId: String, newId: String) -> Unit,
+    onRenameRule: (oldId: String, newId: String, description: String) -> String?,
     onBuilderDslChange: (String) -> Unit,
     onBuilderMessage: (String) -> Unit,
     selectedNodeId: String?,
@@ -235,6 +250,10 @@ private fun CenterModeContent(
     onSelectNode: (String, List<SelectionStep>) -> Unit,
     onSelectStatement: (RuleBranch, String) -> Unit,
     onTreeRuleSelected: (relativePath: String, ruleId: String) -> Unit,
+    onShowArea: (AppArea) -> Unit,
+    onOpenRuleFile: (relativePath: String?) -> Unit,
+    onOpenCondition: ((ruleId: String, anchor: RowAnchor) -> Unit)?,
+    onOpenRule: ((ruleId: String) -> Unit)?,
     testContent: @Composable () -> Unit,
     workspace: RuleWorkspaceSlots,
 ) {
@@ -256,6 +275,7 @@ private fun CenterModeContent(
                     onSelectNode = onSelectNode,
                     onSelectStatement = onSelectStatement,
                     onTreeRuleSelected = onTreeRuleSelected,
+                    onShowArea = onShowArea,
                     workspace = workspace,
                 )
 
@@ -266,37 +286,57 @@ private fun CenterModeContent(
                         state = state,
                         diagramGraphicsLayer = diagramGraphicsLayer,
                         isDiagram = viewMode == ViewMode.DIAGRAM,
+                        chosenRuleId = builderEditorState.ruleId.ifBlank { null },
+                        onOpenCondition = onOpenCondition,
+                        onOpenRule = onOpenRule,
                     )
                 }
 
                 ViewMode.TEST -> testContent()
                 ViewMode.TABLE -> TableModeContent(
-                    allBuilderRules = allBuilderRules,
+                    state = state,
                     catalogRules = catalogRules,
                     selectedRuleId = builderEditorState.ruleId,
                     onRuleSelected = onRuleSelected,
                     onRuleModeChange = onRuleModeChange,
+                    onOpenRuleFile = onOpenRuleFile,
                 )
             }
 }
 
-/** Table mode: every loaded rule at a glance, with a click through to the Builder. */
+/** Table mode: every rule of the entry at a glance, with a click through to the Builder. */
 @Suppress("FunctionNaming")
 @Composable
 private fun TableModeContent(
-    allBuilderRules: List<BuilderRule>,
+    state: RuleEditorState,
     catalogRules: List<CatalogRule>,
     selectedRuleId: String,
     onRuleSelected: (String) -> Unit,
     onRuleModeChange: (RuleMode) -> Unit,
+    onOpenRuleFile: (String?) -> Unit,
 ) {
+    // The whole entry, not the open buffer: the same texts the Builder's operand pickers read.
+    val files = remember(
+        state.selectedManifestEntry.value,
+        state.ruleValue.value.text,
+        state.parsedManifest.value,
+        state.inMemoryRuleFiles.value,
+        state.showAllRules.value,
+    ) {
+        state.tableFiles()
+    }
     RuleTablePanel(
-        allBuilderRules = allBuilderRules,
+        entryName = state.selectedManifestEntry.value.orEmpty(),
+        files = files,
         catalogRules = catalogRules,
         selectedRuleId = selectedRuleId,
         onRuleClick = { ruleId ->
             onRuleSelected(ruleId)
             onRuleModeChange(RuleMode.BUILDER)
+        },
+        onShowInCode = { file ->
+            file?.let(onOpenRuleFile)
+            onRuleModeChange(RuleMode.CODE)
         },
         modifier = Modifier.fillMaxSize(),
     )
@@ -319,7 +359,7 @@ private fun BuilderModeContent(
     ruleTreeFiles: List<RuleTreeFile>,
     allBuilderRules: List<BuilderRule>,
     onAddRule: () -> Unit,
-    onRenameRule: (oldId: String, newId: String) -> Unit,
+    onRenameRule: (oldId: String, newId: String, description: String) -> String?,
     onBuilderDslChange: (String) -> Unit,
     onBuilderMessage: (String) -> Unit,
     selectedNodeId: String?,
@@ -328,22 +368,22 @@ private fun BuilderModeContent(
     onSelectNode: (String, List<SelectionStep>) -> Unit,
     onSelectStatement: (RuleBranch, String) -> Unit,
     onTreeRuleSelected: (relativePath: String, ruleId: String) -> Unit,
+    onShowArea: (AppArea) -> Unit,
     workspace: RuleWorkspaceSlots,
 ) {
     Row(modifier = Modifier.fillMaxSize()) {
-        RuleNavigator(
-            files = ruleTreeFiles,
-            rules = allBuilderRules,
-            selectedRuleId = builderEditorState.ruleId,
-            onRuleSelected = onTreeRuleSelected,
-            onAddRule = onAddRule,
-            expanded = state.ruleTreeExpanded.value,
-            onToggleExpanded = { state.ruleTreeExpanded.value = !state.ruleTreeExpanded.value },
-        )
-        Divider(
-            color = BorderColor,
-            modifier = Modifier.width(width = 1.dp).fillMaxHeight(),
-        )
+        NavigatorColumn(state = state) { collapseFocus ->
+            RuleNavigator(
+                files = ruleTreeFiles,
+                rules = allBuilderRules,
+                selectedRuleId = builderEditorState.ruleId,
+                onRuleSelected = onTreeRuleSelected,
+                onAddRule = onAddRule,
+                onCollapse = { foldRuleTree(state = state, expanded = false) },
+                onShowArea = onShowArea,
+                collapseFocus = collapseFocus,
+            )
+        }
         RuleWorkspaceColumn(
             contextBar = workspace.contextBar,
             selectionKey = selectedNodeId ?: selectedStatementId,
@@ -352,10 +392,12 @@ private fun BuilderModeContent(
         ) {
             workspace.canvasFrame {
                 if (boardActive) {
-                    BoardCanvas(
-                        state = builderEditorState,
-                        files = ruleTreeFiles,
-                        rules = allBuilderRules,
+                    BoardWithScrollbar(
+                        state = state,
+                        builderEditorState = builderEditorState,
+                        catalogActions = catalogActions,
+                        ruleTreeFiles = ruleTreeFiles,
+                        allBuilderRules = allBuilderRules,
                         selectedNodeId = selectedNodeId,
                         selectedStatementId = selectedStatementId,
                         onSelectNode = { nodeId -> onSelectNode(nodeId, emptyList()) },
@@ -363,7 +405,7 @@ private fun BuilderModeContent(
                         onSelectRule = onTreeRuleSelected,
                         onDslChange = onBuilderDslChange,
                         onMessage = onBuilderMessage,
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 4.dp),
+                        onRenameRule = onRenameRule,
                     )
                 } else {
                     OutlineCanvas(
@@ -377,12 +419,124 @@ private fun BuilderModeContent(
                         onDslChange = onBuilderDslChange,
                         onMessage = onBuilderMessage,
                         onRenameRule = onRenameRule,
+                        ruleIds = rememberOpenRuleIds(state = state),
                         inlineEditor = workspace.inlineEditor,
                         modifier = Modifier.fillMaxSize(),
+                        scrollState = workspace.canvasScroll,
+                        contentPadding = canvasPadding(rule = builderEditorState),
                     )
                 }
             }
         }
+    }
+}
+
+/**
+ * The navigator and the 1 dp line after it, or nothing while folded: the area bar's `☰ Rules` brings it back.
+ * After an unfold, keyboard focus lands on its collapse button.
+ */
+@Suppress("FunctionNaming")
+@Composable
+private fun NavigatorColumn(state: RuleEditorState, navigator: @Composable (FocusRequester) -> Unit) {
+    if (!state.ruleTreeExpanded.value) return
+    val collapseFocus = remember { FocusRequester() }
+    FocusAfterFold(state = state, expanded = true, target = collapseFocus)
+    navigator(collapseFocus)
+    Divider(
+        color = BorderColor,
+        modifier = Modifier.width(width = ControlDimens.BORDER).fillMaxHeight(),
+    )
+}
+
+/** Folds or unfolds the navigator; focus then follows to the control that undoes it ([FocusAfterFold]). */
+private fun foldRuleTree(state: RuleEditorState, expanded: Boolean) {
+    state.ruleTreeExpanded.value = expanded
+    state.ruleTreeFocusPending.value = true
+}
+
+/**
+ * Moves focus to [target] once a fold to [expanded] is pending: the button that had focus is gone with the
+ * column or bar item it sat in, and focus would otherwise drop to nowhere.
+ */
+@Composable
+private fun FocusAfterFold(state: RuleEditorState, expanded: Boolean, target: FocusRequester) {
+    val due = state.ruleTreeFocusPending.value && state.ruleTreeExpanded.value == expanded
+    LaunchedEffect(due) {
+        if (!due) return@LaunchedEffect
+        // The area bar lays its items out in a subcomposition, after this effect starts: try for a few frames.
+        var focused = false
+        var frames = 0
+        while (!focused && frames < FOCUS_FRAMES) {
+            withFrameNanos { }
+            // Throws while the target is not attached yet; that frame simply did not count.
+            focused = runCatching { target.requestFocus() }.getOrDefault(defaultValue = false)
+            frames++
+        }
+        state.ruleTreeFocusPending.value = false
+    }
+}
+
+private const val FOCUS_FRAMES = 3
+
+/** [openRuleIds], parsed again only when the entry, the open file or the text changes. */
+@Composable
+private fun rememberOpenRuleIds(state: RuleEditorState): List<String> {
+    val entry = state.selectedManifestEntry.value
+    return remember(entry, state.selectedManifestRuleFile.value, state.ruleValue.value.text) {
+        state.openRuleIds()
+    }
+}
+
+/**
+ * Every rule id of the entry in run order, read from the open text rather than the working copy: a rename or
+ * an added rule must count at once, not after the next save or file switch.
+ */
+internal fun RuleEditorState.openRuleIds(): List<String> {
+    return parsedRuleFilesForCurrentEntryWithOpenBuffer().flatMap { file -> file.rules.map { rule -> rule.id } }
+}
+
+/** The Board with the desktop scroll bar at its right edge: the board scrolls as one, and says so. */
+@Suppress("FunctionNaming", "LongParameterList")
+@Composable
+private fun BoardWithScrollbar(
+    state: RuleEditorState,
+    builderEditorState: BuilderEditorState,
+    catalogActions: List<CatalogActionInfo>,
+    ruleTreeFiles: List<RuleTreeFile>,
+    allBuilderRules: List<BuilderRule>,
+    selectedNodeId: String?,
+    selectedStatementId: String?,
+    onSelectNode: (String) -> Unit,
+    onSelectStatement: (RuleBranch, String) -> Unit,
+    onSelectRule: (relativePath: String, ruleId: String) -> Unit,
+    onDslChange: (String) -> Unit,
+    onMessage: (String) -> Unit,
+    onRenameRule: (oldId: String, newId: String, description: String) -> String?,
+) {
+    val scroll = rememberScrollState()
+    Box(modifier = Modifier.fillMaxSize()) {
+        BoardCanvas(
+            state = builderEditorState,
+            catalogActions = catalogActions,
+            files = ruleTreeFiles,
+            rules = allBuilderRules,
+            selectedNodeId = selectedNodeId,
+            selectedStatementId = selectedStatementId,
+            onSelectNode = onSelectNode,
+            onSelectStatement = onSelectStatement,
+            onSelectRule = onSelectRule,
+            onDslChange = onDslChange,
+            onMessage = onMessage,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = canvasPadding(rule = builderEditorState),
+            onRenameRule = onRenameRule,
+            ruleIds = rememberOpenRuleIds(state = state),
+            scroll = scroll,
+        )
+        VerticalScrollbar(
+            adapter = rememberScrollbarAdapter(scrollState = scroll),
+            modifier = Modifier.align(alignment = Alignment.CenterEnd).fillMaxHeight(),
+        )
     }
 }
 
@@ -402,16 +556,16 @@ private fun RulesAreaHeader(
     scope: CoroutineScope,
     ruleMode: RuleMode,
     onRuleModeChange: (RuleMode) -> Unit,
-    ruleCount: Int,
-    diagramGraphicsLayer: GraphicsLayer,
+    onOpenRuleFile: (String?) -> Unit,
 ) {
     val viewMode = ruleMode.toViewMode()
     var ruleValue by state.ruleValue
     val entryRuleFiles = entryRuleFiles(state = state)
+    val navigatorToggleFocus = remember { FocusRequester() }
+    FocusAfterFold(state = state, expanded = false, target = navigatorToggleFocus)
 
     AreaHeader(
         title = "Rules",
-        meta = rulesMeta(ruleCount = ruleCount, fileCount = entryRuleFiles.size),
         binding = ruleFileBinding(
             ruleFiles = entryRuleFiles,
             selectedFile = state.selectedManifestRuleFile.value,
@@ -421,13 +575,7 @@ private fun RulesAreaHeader(
             offersAllFiles = entryRuleFiles.size >= 2 &&
                 (viewMode == ViewMode.DIAGRAM || viewMode == ViewMode.TEST),
         ),
-        onBindingItem = { id ->
-            if (id == ALL_RULE_FILES) {
-                state.loadAllRuleFilesForCurrentEntry()
-            } else {
-                state.loadSingleManifestRuleFile(id)
-            }
-        },
+        onBindingItem = { id -> onOpenRuleFile(id.takeUnless { it == ALL_RULE_FILES }) },
         tabs = { density ->
             ModeTabs(
                 modes = RULE_TABS,
@@ -444,11 +592,6 @@ private fun RulesAreaHeader(
                 showLabels = density != BarDensity.MINIMAL,
             )
         },
-        subTabs = rulesSubTabs(
-            state = state,
-            viewMode = viewMode,
-            onRuleModeChange = onRuleModeChange,
-        ),
         actions = rulesActions(state = state, viewMode = viewMode),
         onAction = { id ->
             runRulesAction(
@@ -457,14 +600,17 @@ private fun RulesAreaHeader(
                 scope = scope,
                 ruleValue = ruleValue,
                 onRuleValueChange = { value -> ruleValue = value },
-                diagramGraphicsLayer = diagramGraphicsLayer,
             )
         },
-        // The Rules strip is five tabs wide with a sub-switch beside it, so it needs a good 300 dp more
-        // than a two-tab header before it can hold every label. Measured, not guessed: below this the
-        // labels are what pushes the sub-switch off the edge.
-        fullWidth = RULES_FULL_WIDTH,
-        compactWidth = RULES_COMPACT_WIDTH,
+        // Only the Visual tab draws the navigator, so only there does folding it leave something to unfold.
+        onShowNavigator = { foldRuleTree(state = state, expanded = true) }.takeIf {
+            !state.ruleTreeExpanded.value && (viewMode == ViewMode.BUILDER || viewMode == ViewMode.BOARD)
+        },
+        navigatorToggleFocus = navigatorToggleFocus,
+        // Five tabs need a good 300 dp more than a two-tab header before they can hold every label; the file
+        // name gives way first. RulesAreaBarLayoutTest checks both thresholds with `☰ Rules` and a long name.
+        fullWidth = CanvasDimens.RULES_BAR_FULL_MIN_WIDTH,
+        compactWidth = CanvasDimens.RULES_BAR_COMPACT_MIN_WIDTH,
     )
 }
 
@@ -477,18 +623,6 @@ private val RULE_TABS: List<RuleMode> = listOf(
     RuleMode.TABLE,
 )
 
-/**
- * What the Rules header needs, measured against the *panel* — not the window.
- *
- * The centre panel gives up a rail and, usually, the Inspector, so a 1440 px window leaves it about
- * 1010 dp — and the widest mode, Code, wants a little more than that for five labelled tabs, the file
- * chip, two secondary verbs and a primary one. So the labels come back at 1080 and the tabs spend the
- * common case as glyphs, rather than the last tab being clipped at the width most windows actually
- * are. Measured against the panel, never the window.
- */
-private val RULES_FULL_WIDTH: Dp = 1_080.dp
-private val RULES_COMPACT_WIDTH: Dp = 800.dp
-
 /** The rule files of the entry being edited, which is what the chip's menu lists. */
 private fun entryRuleFiles(state: RuleEditorState): List<String> {
     return state.parsedManifest.value
@@ -498,68 +632,19 @@ private fun entryRuleFiles(state: RuleEditorState): List<String> {
         .orEmpty()
 }
 
-/** "14 rules · 4 files", or as much of it as there is to say. */
-private fun rulesMeta(ruleCount: Int, fileCount: Int): String? {
-    if (ruleCount == 0) return null
-    val rules = "$ruleCount rule" + if (ruleCount == 1) "" else "s"
-    if (fileCount <= 1) return rules
-    return "$rules · $fileCount files"
-}
-
-/**
- * The switch that lives *within* a mode rather than between modes.
- *
- * Outline/Board while the Visual tab is showing — it changes how one rule is drawn, not what the panel
- * is, which is why it is styled as subordinate rather than as a sixth tab. It used to float on the
- * canvas itself; here it is beside the other view switches, where a reader looks for it.
- *
- * In Diagram mode the same slot holds which diagram is drawn, which is the same kind of choice.
- */
-private fun rulesSubTabs(
-    state: RuleEditorState,
-    viewMode: ViewMode,
-    onRuleModeChange: (RuleMode) -> Unit,
-): (@Composable (BarDensity) -> Unit)? {
-    return when (viewMode) {
-        // No icons on this pair, deliberately: two words are narrower than two words plus two glyphs,
-        // and this is the switch that has to give way first when the bar is short. Words rather than
-        // glyphs because "Board" is a thing to learn, and an unfamiliar glyph teaches nobody.
-        ViewMode.BUILDER, ViewMode.BOARD -> { _ ->
-            ModeTabs(
-                modes = CANVAS_TABS,
-                current = if (viewMode == ViewMode.BOARD) RuleMode.BOARD else RuleMode.BUILDER,
-                label = { mode -> canvasLabel(mode = mode) },
-                onSelect = onRuleModeChange,
-                subordinate = true,
-            )
-        }
-
-        ViewMode.DIAGRAM -> { _ -> DiagramViewPicker(state = state) }
-        ViewMode.CODE, ViewMode.TEST, ViewMode.TABLE -> null
-    }
-}
-
-private val CANVAS_TABS: List<RuleMode> = listOf(RuleMode.BUILDER, RuleMode.BOARD)
-
-private fun canvasLabel(mode: RuleMode): String {
-    return if (mode == RuleMode.BOARD) "Board" else "Outline"
-}
-
 /** The action ids the Rules header reports. */
 private const val ACTION_LOAD = "load"
 private const val ACTION_COPY = "copy"
 private const val ACTION_VALIDATE = "validate"
-private const val ACTION_EXPORT_PNG = "export-png"
-private const val ACTION_EXPAND = "expand"
 private const val ACTION_EXPORT_PREFIX = "export-overview:"
 
 /**
  * What each mode offers, ranked.
  *
  * `Validate` is the primary verb wherever a rule is being written — the Builder generates the same DSL
- * the code view holds, so "is this valid" is the same question in both. It is also the only one with a
- * glyph: `✓` reads at 12 sp, while every download, open and expand arrow available at this size is a
- * hairline. The rest keep their words and move into the `⋯` menu when the bar is short.
+ * the code view holds, so "is this valid" is the same question in both. It carries the check icon and says
+ * what it checks in its tooltip. The rest have no icon, so they keep their words and move into the `•••`
+ * menu when the bar is short.
  */
 private fun rulesActions(state: RuleEditorState, viewMode: ViewMode): List<HeaderAction> {
     return when (viewMode) {
@@ -570,12 +655,7 @@ private fun rulesActions(state: RuleEditorState, viewMode: ViewMode): List<Heade
             HeaderAction(id = ACTION_COPY, label = "Copy rule"),
         ) + exportOverviewActions(state = state) + validateAction()
 
-        ViewMode.DIAGRAM -> listOf(
-            HeaderAction(id = ACTION_EXPORT_PNG, label = "Export PNG"),
-            HeaderAction(id = ACTION_EXPAND, label = "Expand"),
-        )
-
-        ViewMode.TEST, ViewMode.TABLE -> emptyList()
+        ViewMode.DIAGRAM, ViewMode.TEST, ViewMode.TABLE -> emptyList()
     }
 }
 
@@ -584,7 +664,8 @@ private fun validateAction(): List<HeaderAction> {
         HeaderAction(
             id = ACTION_VALIDATE,
             label = "Validate",
-            icon = "✓",
+            icon = WorkbenchIcons.Check,
+            tooltip = "Validate entire entry",
             emphasis = ActionEmphasis.PRIMARY,
         ),
     )
@@ -616,17 +697,11 @@ private fun runRulesAction(
     scope: CoroutineScope,
     ruleValue: TextFieldValue,
     onRuleValueChange: (TextFieldValue) -> Unit,
-    diagramGraphicsLayer: GraphicsLayer,
 ) {
     when {
         id == ACTION_LOAD -> scope.launch { loadRuleFile(state = state, onRuleValueChange = onRuleValueChange) }
         id == ACTION_COPY -> copyRule(state = state, ruleValue = ruleValue)
         id == ACTION_VALIDATE -> scope.launch { state.validateNow(ruleText = state.ruleValue.value.text) }
-        id == ACTION_EXPORT_PNG -> scope.launch {
-            exportDiagramPng(state = state, diagramGraphicsLayer = diagramGraphicsLayer)
-        }
-
-        id == ACTION_EXPAND -> state.showExpandedDiagram.value = true
         id.startsWith(prefix = ACTION_EXPORT_PREFIX) -> {
             val format = RuleOverviewExport.Format.valueOf(id.removePrefix(prefix = ACTION_EXPORT_PREFIX))
             scope.launch { exportRuleOverview(state = state, format = format) }
@@ -656,22 +731,7 @@ private fun copyRule(state: RuleEditorState, ruleValue: TextFieldValue) {
         copyToClipboard(ruleValue.text)
         state.setStatus(msg = "Rule copied to clipboard", kind = StatusKind.SUCCESS)
     } else {
-        state.setStatus(msg = "Nothing to copy", kind = StatusKind.IDLE)
-    }
-}
-
-private suspend fun exportDiagramPng(state: RuleEditorState, diagramGraphicsLayer: GraphicsLayer) {
-    runCatching {
-        val bitmap = diagramGraphicsLayer.toImageBitmap()
-        val written = saveDiagramAsPng(bitmap = bitmap)
-        if (written == null) {
-            state.setStatus(msg = "Export cancelled", kind = StatusKind.IDLE)
-        } else {
-            state.setStatus(msg = "Diagram exported as PNG to $written", kind = StatusKind.SUCCESS)
-        }
-    }.onFailure { cause ->
-        if (cause is CancellationException) throw cause
-        state.setStatus(msg = "Export failed: ${cause.message}", kind = StatusKind.ERROR)
+        state.refuse(msg = "Nothing to copy", kind = StatusKind.IDLE)
     }
 }
 
@@ -684,11 +744,11 @@ private suspend fun exportDiagramPng(state: RuleEditorState, diagramGraphicsLaye
 private fun RuleEditorState.validateNow(ruleText: String) {
     val schema = ruleSchema
     if (schema == null) {
-        setStatus(msg = "No schema loaded", kind = StatusKind.ERROR)
+        refuse(msg = "No schema loaded", kind = StatusKind.ERROR)
         return
     }
     if (ruleText.isBlank()) {
-        setStatus(msg = "Rule is empty", kind = StatusKind.IDLE)
+        refuse(msg = "Rule is empty", kind = StatusKind.IDLE)
         return
     }
 
@@ -717,68 +777,7 @@ private fun RuleEditorState.validateNow(ruleText: String) {
         is RuleValidationOutcome.Threw -> {
             setStatus(msg = "Parse error: ${outcome.cause.message}", kind = StatusKind.ERROR)
             diagnosticsText.value = outcome.cause.toString()
-            diagnosticsList.value = emptyList()
+            diagnosticsList.value = RuleValidationRunner.parseProblems(cause = outcome.cause)
         }
     }
 }
-
-/**
- * Picks which diagram is drawn.
- *
- * Choosing the run or field view also switches the scope to the whole entry. An entry drawn from a
- * single open file would be a lie about what the engine runs, and "no rule reads this field" is a
- * claim about the entry — from one file it would report every field the other files read as dead.
- * Both drive the existing `showAllRules` mechanism rather than a scope selector of their own, so this
- * and the `☰` file picker can never end up disagreeing about what is on screen.
- */
-@Suppress("FunctionNaming")
-@Composable
-private fun DiagramViewPicker(state: RuleEditorState) {
-    var expanded by remember { mutableStateOf(false) }
-    val current by state.diagramView
-
-    Box {
-        ToolbarButton(label = "View: ${current.label()} ▼", onClick = { expanded = true })
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier
-                .background(color = BgElevated)
-                .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 8.dp)),
-        ) {
-            DiagramViewKind.entries.forEach { kind ->
-                val isSelected = kind == current
-                DropdownMenuItem(
-                    onClick = {
-                        state.diagramView.value = kind
-                        if (kind == DiagramViewKind.RUN || kind == DiagramViewKind.FIELDS) {
-                            state.loadAllRuleFilesForCurrentEntry()
-                        }
-                        expanded = false
-                    },
-                    modifier = Modifier.background(
-                        color = if (isSelected) BgHover else BgElevated,
-                        shape = RoundedCornerShape(size = 6.dp),
-                    ),
-                ) {
-                    Text(
-                        text = kind.label(),
-                        style = MaterialTheme.typography.body2,
-                        color = if (isSelected) PrimaryBlue else TextPrimary,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun DiagramViewKind.label(): String {
-    return when (this) {
-        DiagramViewKind.TREE -> "Rule trees"
-        DiagramViewKind.RUN -> "Manifest run"
-        DiagramViewKind.OUTCOMES -> "Outcome map"
-        DiagramViewKind.FIELDS -> "Field flow"
-    }
-}
-

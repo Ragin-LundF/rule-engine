@@ -78,7 +78,7 @@ internal fun valuePlaceholderForOperator(op: String, def: FieldDefinition): Stri
         return membershipPlaceholder(def = def)
     }
     return when (op.lowercase()) {
-        OperatorNames.CONTAINS_ANY, OperatorNames.CONTAINS_ALL -> "[\"a\", \"b\"]"
+        OperatorNames.CONTAINS_ANY, OperatorNames.CONTAINS_ALL -> """["a", "b"]"""
         else                         -> when (def.type) {
             FieldType.TEXT       -> "\"value\""
             FieldType.INTEGER    -> "0"
@@ -103,7 +103,7 @@ private fun membershipPlaceholder(def: FieldDefinition): String {
         FieldType.INTEGER -> "0" to "100"
         FieldType.DECIMAL -> "0.0" to "1.0"
         FieldType.DATE, FieldType.DATE_TIME -> temporalSample(def = def) to temporalSample(def = def)
-        else -> "\"a\"" to "\"b\""
+        else -> """"a"""" to """"b""""
     }
     return "[${sample.first}, ${sample.second}]"
 }

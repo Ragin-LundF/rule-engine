@@ -2,10 +2,13 @@ package ui.builder.selection
 
 import ruleengine.core.domain.dto.RuleBranch
 import ui.builder.OperandRules
+import ui.builder.model.BuilderConditionNode
 import ui.builder.model.BuilderFilter
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathStep
+import ui.builder.model.asFilter
 import ui.builder.model.catalog.BuilderCatalog
+import ui.builder.model.compoundFilter
 import ui.builder.model.filters
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.mutable.MutableBuilderAction
@@ -47,14 +50,20 @@ object SelectionResolver {
         return when (steps.first()) {
             SelectionStep.Left -> walkOperand(
                 operand = comparison.left,
-                write = { value -> comparison.left = value },
+                write = { value ->
+                    comparison.left = value
+                    SideTypes.retype(comparison = comparison, catalog = catalog)
+                },
                 steps = steps.drop(n = 1),
                 scope = ResolutionScope(catalog = catalog),
             )
 
             SelectionStep.Right -> walkOperand(
                 operand = comparison.right,
-                write = { value -> comparison.right = value },
+                write = { value ->
+                    comparison.right = value
+                    SideTypes.retype(comparison = comparison, catalog = catalog)
+                },
                 steps = steps.drop(n = 1),
                 scope = ResolutionScope(catalog = catalog),
             )
@@ -271,22 +280,89 @@ object SelectionResolver {
         if (steps.isEmpty()) {
             return SelectionTarget.Filter(filter = filter, write = write, scope = scope)
         }
+        if (filter.parts.isNotEmpty()) {
+            return walkFilterPart(filter = filter, write = write, steps = steps, scope = scope)
+        }
         return when (steps.first()) {
             SelectionStep.Left -> walkOperand(
                 operand = filter.left,
-                write = { value -> write(filter.copy(left = value)) },
+                write = { value ->
+                    write(SideTypes.retyped(filter = filter.copy(left = value), catalog = scope.catalog))
+                },
                 steps = steps.drop(n = 1),
                 scope = scope,
             )
 
             SelectionStep.Right -> walkOperand(
                 operand = filter.right,
-                write = { value -> write(filter.copy(right = value)) },
+                write = { value ->
+                    write(SideTypes.retyped(filter = filter.copy(right = value), catalog = scope.catalog))
+                },
                 steps = steps.drop(n = 1),
                 scope = scope,
             )
 
             else -> null
+        }
+    }
+
+    /**
+     * One part of a filter with `and`/`or`/`not`: a comparison is edited as a single filter, a group as a
+     * smaller compound filter. Its join and negation stay with the part, so only the comparison is replaced.
+     */
+    private fun walkFilterPart(
+        filter: BuilderFilter,
+        write: (BuilderFilter) -> Unit,
+        steps: List<SelectionStep>,
+        scope: ResolutionScope,
+    ): SelectionTarget? {
+        val step = steps.first() as? SelectionStep.Part ?: return null
+        val part = filter.parts.getOrNull(index = step.index) ?: return null
+        fun replace(value: BuilderConditionNode) {
+            write(compoundFilter(parts = filter.parts.replaceAt(index = step.index, value = value)))
+        }
+        return when (part) {
+            is BuilderConditionNode.Comparison -> walkFilter(
+                filter = part.asFilter(),
+                write = { value ->
+                    replace(
+                        value = part.copy(
+                            left = value.left,
+                            operator = value.operator,
+                            right = value.right,
+                            ignoreCase = value.ignoreCase,
+                        ),
+                    )
+                },
+                steps = steps.drop(n = 1),
+                scope = scope,
+            )
+
+            is BuilderConditionNode.Group -> walkFilter(
+                filter = compoundFilter(parts = part.nodes),
+                // A group whose parts were removed down to one comparison keeps its join and NOT on that comparison.
+                write = { value ->
+                    replace(
+                        value = if (value.parts.isEmpty()) {
+                            BuilderConditionNode.Comparison(
+                                nodeId = part.nodeId,
+                                left = value.left,
+                                operator = value.operator,
+                                right = value.right,
+                                ignoreCase = value.ignoreCase,
+                                joinToPrevious = part.joinToPrevious,
+                                negated = part.negated,
+                            )
+                        } else {
+                            part.copy(nodes = value.parts)
+                        },
+                    )
+                },
+                steps = steps.drop(n = 1),
+                scope = scope,
+            )
+
+            is BuilderConditionNode.Condition -> null
         }
     }
 }

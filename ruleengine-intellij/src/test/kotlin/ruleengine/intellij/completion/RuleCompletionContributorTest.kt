@@ -17,7 +17,13 @@ class RuleCompletionContributorTest : BasePlatformTestCase() {
 
         myFixture.completeBasic()
 
-        myFixture.checkResult("rule \"vip\" {\n  when\n    customer.tier\n}\n")
+        myFixture.checkResult("""
+            rule "vip" {
+              when
+                customer.tier
+            }
+
+        """.trimIndent())
     }
 
     fun testOperatorsFollowAFinishedField() {
@@ -45,7 +51,13 @@ class RuleCompletionContributorTest : BasePlatformTestCase() {
     }
 
     fun testCompletionWorksWithoutManifest() {
-        myFixture.configureByText("alone.rule", "rule \"a\" {\n  when\n    <caret>\n}\n")
+        myFixture.configureByText("alone.rule", """
+            rule "a" {
+              when
+                <caret>
+            }
+
+        """.trimIndent())
 
         val offered = myFixture.completeBasic().map { element -> element.lookupString }
 
@@ -54,7 +66,9 @@ class RuleCompletionContributorTest : BasePlatformTestCase() {
 
     /** Opens the fixture rule `vip`, whose `when` block holds [body], in the linked test project. */
     private fun configureRule(body: String) {
-        val rule = RuleProjectFiles.create(fixture = myFixture, ruleText = "rule \"vip\" {\n  when\n    $body\n}\n")
+        // Line by line: [body] may span lines, which a trimIndent would re-indent.
+        val ruleText = listOf("""rule "vip" {""", "  when", "    $body", "}", "").joinToString(separator = "\n")
+        val rule = RuleProjectFiles.create(fixture = myFixture, ruleText = ruleText)
         myFixture.configureFromExistingVirtualFile(rule)
     }
 }

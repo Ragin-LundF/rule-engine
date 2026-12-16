@@ -4,10 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.IconButton
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,11 +13,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import ui.TextSecondary
 import ui.builder.OperatorOptions
-import ui.builder.components.CompactTextField
 import ui.builder.components.dropdown.DropdownSelector
+import ui.builder.components.row.PlainTextField
 import ui.builder.model.mutable.MutableBuilderCondition
+import ui.components.InfoChip
+import ui.components.TinyButton
+import ui.components.icons.WorkbenchIcons
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
 
 /**
  * Value editor that adapts to the selected operator.
@@ -79,7 +81,7 @@ private fun BooleanValueEditor(
             condition.value = selected
             onChanged()
         },
-        modifier = modifier.width(width = 120.dp),
+        modifier = modifier.width(width = ControlDimens.VALUE_FIELD_MIN_WIDTH),
         placeholder = "true / false",
     )
 }
@@ -91,14 +93,14 @@ private fun SingleValueEditor(
     valueHint: String = "",
     modifier: Modifier = Modifier,
 ) {
-    CompactTextField(
+    PlainTextField(
         value = condition.value,
         onValueChange = {
             condition.value = it
             onChanged()
         },
         placeholder = valueHint,
-        modifier = modifier.defaultMinSize(minWidth = 120.dp),
+        modifier = modifier.defaultMinSize(minWidth = ControlDimens.VALUE_FIELD_MIN_WIDTH),
     )
 }
 
@@ -109,13 +111,17 @@ private fun BetweenValueEditor(
     valueHint: String = "",
     modifier: Modifier = Modifier,
 ) {
-    val boundWidth = if (valueHint.isBlank()) 100.dp else 140.dp
+    val boundWidth = if (valueHint.isBlank()) {
+        ControlDimens.BETWEEN_BOUND_WIDTH
+    } else {
+        ControlDimens.BETWEEN_BOUND_WIDTH_HINTED
+    }
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompactTextField(
+        PlainTextField(
             value = condition.value,
             onValueChange = {
                 condition.value = it
@@ -124,8 +130,8 @@ private fun BetweenValueEditor(
             placeholder = valueHint.ifBlank { "from" },
             modifier = Modifier.width(width = boundWidth),
         )
-        Text(text = "..", style = MaterialTheme.typography.body2)
-        CompactTextField(
+        Text(text = "..", style = WorkbenchType.input, color = TextSecondary)
+        PlainTextField(
             value = condition.valueTo,
             onValueChange = {
                 condition.valueTo = it
@@ -145,32 +151,30 @@ private fun ListValueEditor(
 ) {
     var newItem by remember { mutableStateOf("") }
 
-    Column(modifier = modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
         ) {
-            CompactTextField(
+            PlainTextField(
                 value = newItem,
                 onValueChange = { newItem = it },
                 placeholder = "value",
-                modifier = Modifier.defaultMinSize(minWidth = 120.dp),
+                modifier = Modifier.defaultMinSize(minWidth = ControlDimens.VALUE_FIELD_MIN_WIDTH),
             )
-            IconButton(onClick = {
-                if (newItem.isNotBlank()) {
+            TinyButton(
+                text = "Add value",
+                icon = WorkbenchIcons.Plus,
+                enabled = newItem.isNotBlank(),
+                onClick = {
                     condition.listItems.add(newItem)
                     newItem = ""
                     onChanged()
-                }
-            }) {
-                Text(text = "+")
-            }
+                },
+            )
         }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(top = 4.dp),
-        ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP)) {
             condition.listItems.forEach { item ->
                 ListItemChip(
                     item = item,
@@ -191,11 +195,9 @@ private fun ListItemChip(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
     ) {
-        Text(text = item, style = MaterialTheme.typography.body2)
-        IconButton(onClick = onRemove, modifier = Modifier.width(width = 24.dp)) {
-            Text(text = "×")
-        }
+        InfoChip(label = item)
+        TinyButton(text = "Remove $item", icon = WorkbenchIcons.Close, onClick = onRemove)
     }
 }

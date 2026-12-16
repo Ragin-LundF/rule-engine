@@ -36,7 +36,11 @@ class ManifestPathPickerTest {
     private fun project(): Path {
         val root = Files.createTempDirectory("manifest-picker")
         Files.createDirectories(root.resolve("rules"))
-        Files.writeString(root.resolve("rules/main.rule"), "rule \"r\" {\n  when purpose equals \"x\"\n}")
+        Files.writeString(root.resolve("rules/main.rule"), """
+            rule "r" {
+              when purpose equals "x"
+            }
+        """.trimIndent())
         Files.writeString(
             root.resolve("manifest.yaml"),
             """

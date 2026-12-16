@@ -150,7 +150,13 @@ class YamlHighlighterTest {
 
     @Test
     fun `the text is never altered, only annotated`() {
-        val src = "schema: demo\nfields:\n  amount:\n    type: decimal\n"
+        val src = """
+            schema: demo
+            fields:
+              amount:
+                type: decimal
+
+        """.trimIndent()
 
         assertEquals(expected = src, actual = annotateYaml(text = src, editorType = YamlEditorType.FIELD_SCHEMA).text)
     }
@@ -176,7 +182,13 @@ class YamlHighlighterTest {
 
     @Test
     fun `a list item's dash and value are styled`() {
-        val src = "fields:\n  amount:\n    operators:\n      - gte\n"
+        val src = """
+            fields:
+              amount:
+                operators:
+                  - gte
+
+        """.trimIndent()
         val result = annotateYaml(text = src, editorType = YamlEditorType.FIELD_SCHEMA)
 
         assertTrue(actual = stylesOn(annotated = result, token = "gte").isNotEmpty())
@@ -185,7 +197,12 @@ class YamlHighlighterTest {
     /** Nesting is tracked by indent, so a de-indent must pop back to the shallower parent. */
     @Test
     fun `a de-indented key is styled as the shallower level it returns to`() {
-        val src = "fields:\n  amount:\n    type: decimal\nschema: demo"
+        val src = """
+            fields:
+              amount:
+                type: decimal
+            schema: demo
+        """.trimIndent()
         val result = annotateYaml(text = src, editorType = YamlEditorType.FIELD_SCHEMA)
 
         val topLevel = stylesOn(annotated = result, token = "fields").firstOrNull()?.color

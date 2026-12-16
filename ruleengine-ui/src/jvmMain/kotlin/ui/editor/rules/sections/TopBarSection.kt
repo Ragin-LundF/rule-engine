@@ -1,205 +1,321 @@
 package ui.editor.rules.sections
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.Divider
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import io.github.ragin_lundf.ruleengine_ui.generated.resources.Res
-import io.github.ragin_lundf.ruleengine_ui.generated.resources.app
-import org.jetbrains.compose.resources.painterResource
-import ui.AccentOrange
 import ui.BgSurface
-import ui.PrimaryBlue
+import ui.BorderColor
+import ui.TextOnPrimary
 import ui.TextPrimary
+import ui.TextSecondary
+import ui.components.ButtonLabel
 import ui.components.StatusBadge
-import ui.components.ToolbarButton
-import ui.components.header.BindingChip
-import ui.components.header.densityFor
-import ui.components.header.model.BarDensity
-import ui.components.header.model.BindingMenuItem
-import ui.components.header.model.BindingSpec
+import ui.components.TinyButton
+import ui.components.WorkbenchButton
+import ui.components.header.HeaderMenu
+import ui.components.header.HeaderMenuDivider
+import ui.components.header.HeaderMenuItem
+import ui.components.header.HeaderMenuSection
+import ui.components.header.model.BadgeTone
+import ui.components.icons.WorkbenchIcon
+import ui.components.icons.WorkbenchIcons
 import ui.project.ProjectWorkspace
 import ui.project.manifest.ManifestEntrySelection
+import ui.theme.BrandColors
+import ui.theme.LocalWindowSize
 import ui.theme.ThemeController
 import ui.theme.ThemePersistence
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.ResponsiveDimens
+import ui.theme.dimens.ShellDimens
+import ui.workbench.model.mode.AppArea
+import ui.workbench.model.mode.RuleMode
 
 /**
- * Top bar: app brand, then the project actions, then the two shared-file exports.
+ * The app bar (C-05): logo and brand, Back / Forward, the "project / entry" breadcrumb and its status tag,
+ * then Save, the Inspector toggle and the theme switch. The brand hides at ≤ 1350; gap and padding tighten
+ * at ≤ 1140.
  *
- * The six independent load/save buttons that used to live here have collapsed into one project
- * group. Loading a schema is no longer a toolbar action at all — it belongs next to the schema it
- * replaces, in the Schema area, where the user can see what is linked.
- *
- * @param inspectorOpen      Whether the right panel is open *on the Inspector tab*, which is what the
- *                           button reports as its pressed state — open on Simulate is not open here.
- * @param onToggleInspector  Opens the Inspector, or closes the panel when it is already showing it.
- * @param entrySelection     What the entry picker shows, derived by the caller from the session *and*
- *                           the parsed manifest; null hides the picker because there is no manifest at
- *                           all. Passed in rather than read off the session here — reading only the
- *                           session is what made the picker name the previous project after a sample
- *                           was loaded.
+ * @param onBack           The same step Alt+← takes (and [onForward] Alt+→); [canBack] / [canForward] disable
+ *                         the buttons when there is nowhere to go.
+ * @param entrySelection   What the entry button shows; null hides it and its `/`, because there is no
+ *                         manifest at all.
+ * @param manifestName     The manifest's `name:`, the project's name until it is saved into a folder.
+ * @param onAddEntry       "New entry…" in the entry menu.
+ * @param showInspectorToggle False where the Inspector has nothing to show ([showsInspectorToggle]).
+ * @param inspectorOpen    Shown as the toggle's `on` state and read as its toggleable state.
  */
+@Suppress("FunctionNaming")
 @Composable
 fun TopBarSection(
     workspace: ProjectWorkspace,
-    onManageEntries: () -> Unit,
+    manifestName: String?,
+    canBack: Boolean,
+    canForward: Boolean,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    entrySelection: ManifestEntrySelection?,
+    onSelectEntry: (String) -> Unit,
+    onAddEntry: () -> Unit,
+    showInspectorToggle: Boolean,
     inspectorOpen: Boolean,
     onToggleInspector: () -> Unit,
-    entrySelection: ManifestEntrySelection?,
 ) {
-    val isDirty = workspace.isDirty
-
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().background(color = BgSurface)) {
-        // Measured on the window, unlike an area header, which is measured on its panel: this bar has
-        // the whole width, and it gives up its identity first and its labels last.
-        val density = densityFor(
-            width = maxWidth,
-            fullWidth = TOP_BAR_FULL_WIDTH,
-            compactWidth = TOP_BAR_COMPACT_WIDTH,
-        )
+    val window = LocalWindowSize.current
+    val narrow = ResponsiveDimens.isNarrow(window)
+    val projectName = workspace.session.value?.displayName ?: manifestName ?: UNTITLED
+    Column(
+        modifier = Modifier.fillMaxWidth().height(height = ShellDimens.APP_BAR_HEIGHT).background(color = BgSurface),
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(weight = 1f)
+                .padding(
+                    horizontal = if (narrow) ShellDimens.APP_BAR_PADDING_H_NARROW else ShellDimens.APP_BAR_PADDING_H,
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(
+                space = if (narrow) ShellDimens.APP_BAR_GAP_NARROW else ShellDimens.APP_BAR_GAP,
+            ),
         ) {
-            AppLogo()
-            if (density == BarDensity.FULL) {
-                Text(
-                    text = "Rule Engine",
-                    style = MaterialTheme.typography.h6.copy(fontWeight = FontWeight.SemiBold),
-                    color = TextPrimary,
-                )
+            val brandShown = !ResponsiveDimens.isCompact(window)
+            AppLogo(described = !brandShown)
+            if (brandShown) {
+                Text(text = BRAND, style = WorkbenchType.brand, color = TextPrimary, maxLines = 1, softWrap = false)
             }
-            if (density != BarDensity.MINIMAL) {
-                StatusBadge(label = "WORKBENCH", color = PrimaryBlue)
+            BarSeparator()
+            TinyButton(text = BACK, onClick = onBack, icon = WorkbenchIcons.Back, enabled = canBack)
+            TinyButton(
+                text = FORWARD,
+                onClick = onForward,
+                icon = WorkbenchIcons.Next,
+                enabled = canForward,
+            )
+            Breadcrumb(
+                workspace = workspace,
+                projectName = projectName,
+                entrySelection = entrySelection,
+                onSelectEntry = onSelectEntry,
+                onAddEntry = onAddEntry,
+                gap = if (narrow) ShellDimens.APP_BAR_GAP_NARROW else ShellDimens.APP_BAR_GAP,
+            )
+            SaveSplitButton(workspace = workspace, isDirty = workspace.isDirty)
+            if (showInspectorToggle) {
+                InspectorToggle(open = inspectorOpen, onClick = onToggleInspector)
             }
+            TinyButton(
+                text = "Switch theme",
+                onClick = {
+                    ThemeController.isDark = !ThemeController.isDark
+                    ThemePersistence.saveIsDark(isDark = ThemeController.isDark)
+                },
+                icon = WorkbenchIcons.Moon,
+            )
+        }
+        Divider(color = BorderColor, thickness = ControlDimens.BORDER)
+    }
+}
 
-            entrySelection?.let { selection ->
-                ManifestEntryPicker(
-                    selection = selection,
-                    density = density,
-                    onSelect = { entryId -> workspace.selectEntry(entryId = entryId) },
-                    onAdd = {
-                        // The new entry needs naming, and the Manifest area is where its card lives.
-                        if (workspace.addEntry(entryId = workspace.suggestEntryId())) onManageEntries()
+/** "project / entry" and the status tag, in the free space: long names shorten instead of pushing Save off. */
+@Suppress("FunctionNaming")
+@Composable
+private fun RowScope.Breadcrumb(
+    workspace: ProjectWorkspace,
+    projectName: String,
+    entrySelection: ManifestEntrySelection?,
+    onSelectEntry: (String) -> Unit,
+    onAddEntry: () -> Unit,
+    gap: Dp,
+) {
+    Row(
+        modifier = Modifier.weight(weight = 1f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(space = gap),
+    ) {
+        ProjectMenuButton(
+            workspace = workspace,
+            projectName = projectName,
+            modifier = Modifier.weight(weight = 1f, fill = false),
+        )
+        entrySelection?.let { selection ->
+            Text(text = "/", style = WorkbenchType.body, color = TextSecondary)
+            EntryButton(
+                selection = selection,
+                onSelect = onSelectEntry,
+                onAdd = onAddEntry,
+                modifier = Modifier.weight(weight = 1f, fill = false),
+            )
+        }
+        StatusTag(dirty = workspace.isDirty, sample = workspace.buffersFromSample)
+    }
+}
+
+/** The Inspector has nothing to inspect in Test and Diagram, nor in Samples and Settings. */
+internal fun showsInspectorToggle(area: AppArea, ruleMode: RuleMode): Boolean {
+    return when (area) {
+        AppArea.SAMPLES, AppArea.SETTINGS -> false
+        AppArea.RULES -> ruleMode != RuleMode.TEST && ruleMode != RuleMode.DIAGRAM
+        AppArea.SCHEMA, AppArea.ACTIONS, AppArea.MANIFEST -> true
+    }
+}
+
+/**
+ * `Sample project` wins over `Unsaved changes`: a loaded sample has no file behind it, so it always counts as
+ * unsaved, and saying so would hide the more useful fact (Q-582).
+ */
+@Suppress("FunctionNaming")
+@Composable
+private fun StatusTag(dirty: Boolean, sample: Boolean) {
+    when {
+        sample -> StatusBadge(label = "Sample project", tone = BadgeTone.NEUTRAL)
+        dirty -> StatusBadge(label = "Unsaved changes", tone = BadgeTone.WARNING)
+    }
+}
+
+/**
+ * Which manifest entry the workbench edits: a flat button, `small` "Entry" + id + chevron, opening the
+ * entries and "New entry…". Read-only without a project behind the manifest (a loaded sample): it still names
+ * the entry, but has no chevron and does not open, because both operations need a session.
+ */
+@Suppress("FunctionNaming")
+@Composable
+private fun EntryButton(
+    selection: ManifestEntrySelection,
+    onSelect: (String) -> Unit,
+    onAdd: () -> Unit,
+    modifier: Modifier,
+) {
+    if (!selection.editable) {
+        Row(
+            modifier = modifier.padding(horizontal = ControlDimens.CONTROL_PADDING_H + ControlDimens.BORDER),
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EntryLabel(id = selection.activeEntryId, color = TextPrimary)
+        }
+        return
+    }
+    var expanded by remember { mutableStateOf(value = false) }
+    Box(modifier = modifier) {
+        WorkbenchButton(
+            onClick = { expanded = true },
+            modifier = Modifier,
+            restColor = TextPrimary,
+            bordered = false,
+        ) { color ->
+            EntryLabel(id = selection.activeEntryId, color = color)
+            WorkbenchIcon(icon = WorkbenchIcons.Down, contentDescription = "Choose entry", tint = color)
+        }
+        HeaderMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            HeaderMenuSection(title = "Manifest entry")
+            selection.entryIds.forEach { entryId ->
+                HeaderMenuItem(
+                    label = entryId,
+                    selected = entryId == selection.activeEntryId,
+                    onClick = {
+                        expanded = false
+                        onSelect(entryId)
                     },
                 )
             }
-
-            // What the `•` on the old Save button had to carry on its own. A badge says it once, where
-            // the eye already is, and leaves the button to say what it does.
-            if (isDirty) {
-                StatusBadge(label = "UNSAVED", color = AccentOrange)
-            }
-
-            Spacer(modifier = Modifier.weight(weight = 1f))
-
-            ProjectMenuButton(workspace = workspace)
-            SaveSplitButton(workspace = workspace, isDirty = isDirty)
-
-            Spacer(modifier = Modifier.width(width = 6.dp))
-
-            // The only entry point to the Inspector that does not require finding the collapsed strip on
-            // the right edge first. `primary` rather than a separate marker: the pressed look is the
-            // state, so the button cannot disagree with the panel.
-            ToolbarButton(
-                label = "Inspector",
-                onClick = onToggleInspector,
-                primary = inspectorOpen,
-            )
-
-            // The one place a picture beats a word: everyone reads sun and moon, and the button shows
-            // the theme it switches *to*. The sun is drawn from the emoji font, so it is a colour glyph
-            // where the moon is monochrome — deliberate here, and the reason this is the only
-            // pictogram left on the bar.
-            ToolbarButton(
-                label = if (ThemeController.isDark) "☀" else "☾",
+            HeaderMenuDivider()
+            HeaderMenuItem(
+                label = "New entry…",
                 onClick = {
-                    ThemeController.isDark = !ThemeController.isDark
-                    ThemePersistence.saveIsDark(ThemeController.isDark)
+                    expanded = false
+                    onAdd()
                 },
             )
         }
     }
 }
 
-/** Below this the wordmark goes; the logo stays, because it is the mark people aim at. */
-private val TOP_BAR_FULL_WIDTH: Dp = 1_300.dp
+@Suppress("FunctionNaming")
+@Composable
+private fun RowScope.EntryLabel(id: String, color: Color) {
+    Text(text = "Entry", style = WorkbenchType.small, color = TextSecondary, maxLines = 1, softWrap = false)
+    ButtonLabel(
+        text = id,
+        color = color,
+        modifier = Modifier.weight(weight = 1f, fill = false),
+        overflow = TextOverflow.Ellipsis,
+    )
+}
 
-/** Below this the badge goes and the entry chip drops its key. The right-hand controls are words, and
- *  words do not shrink: what is left is short enough to fit. */
-private val TOP_BAR_COMPACT_WIDTH: Dp = 1_100.dp
+@Suppress("FunctionNaming")
+@Composable
+private fun InspectorToggle(open: Boolean, onClick: () -> Unit) {
+    WorkbenchButton(
+        onClick = onClick,
+        modifier = Modifier.semantics { toggleableState = ToggleableState(value = open) },
+        restColor = TextPrimary,
+        bordered = false,
+        on = open,
+    ) { color ->
+        WorkbenchIcon(icon = WorkbenchIcons.Panel, contentDescription = null, tint = color)
+        ButtonLabel(text = "Inspector", color = color)
+    }
+}
 
 /**
- * Which manifest entry the workbench is editing.
- *
- * In the top bar rather than in the Manifest area because the choice governs every other area: the
- * schema, the actions and the rule files on screen all belong to the entry named here.
- *
- * Read-only when the manifest has no project behind it — a loaded sample. It still names the entry,
- * because that is the question the top bar is here to answer, but it drops the `▾` and does not open:
- * both operations behind the menu need a session, so a menu would offer two controls that do nothing.
+ * `.logo`: the rules glyph in white on the brand fill, a 34 dp box. It names the app only when the brand text
+ * is hidden ([described]); next to the text it is decorative, so a screen reader does not say the name twice.
  */
+@Suppress("FunctionNaming")
 @Composable
-private fun ManifestEntryPicker(
-    selection: ManifestEntrySelection,
-    density: BarDensity,
-    onSelect: (String) -> Unit,
-    onAdd: () -> Unit,
-) {
-    val activeEntryId = selection.activeEntryId
-
-    // No items when the manifest has no project behind it — a loaded sample. The chip still names the
-    // entry, because that is the question it is here to answer, but it does not open: both operations
-    // behind the menu need a session, so a menu would offer two controls that do nothing.
-    val items = if (!selection.editable) {
-        emptyList()
-    } else {
-        selection.entryIds.mapIndexed { index, entryId ->
-            BindingMenuItem(
-                id = entryId,
-                label = entryId,
-                selected = entryId == activeEntryId,
-                sectionTitle = if (index == 0) "Manifest entry" else null,
-            )
-        } + BindingMenuItem(id = NEW_ENTRY, label = "New entry…", separatorBefore = true)
+private fun AppLogo(described: Boolean) {
+    Box(
+        modifier = Modifier
+            .background(color = BrandColors.PRIMARY_FILL, shape = RoundedCornerShape(size = ShellDimens.LOGO_RADIUS))
+            .padding(all = ShellDimens.LOGO_PADDING),
+    ) {
+        WorkbenchIcon(
+            icon = WorkbenchIcons.Rules,
+            contentDescription = if (described) BRAND else null,
+            size = ShellDimens.LOGO_ICON,
+            tint = TextOnPrimary,
+        )
     }
-
-    BindingChip(
-        spec = BindingSpec(label = "Entry", value = activeEntryId, items = items),
-        density = density,
-        onItem = { id -> if (id == NEW_ENTRY) onAdd() else onSelect(id) },
-    )
 }
 
-/** The picker's id for "make a new one"; anything else is an entry id. */
-private const val NEW_ENTRY = "*new*"
-
+/** `.sep`: a short vertical line between the brand and the history buttons. */
+@Suppress("FunctionNaming")
 @Composable
-private fun AppLogo(modifier: Modifier = Modifier) {
-    Image(
-        painter = painterResource(Res.drawable.app),
-        contentDescription = "Rule Engine Workbench",
-        modifier = modifier
-            .clip(shape = CircleShape)
-            .background(color = PrimaryBlue.copy(alpha = 0.12f))
-            .padding(all = 4.dp)
-            .size(size = 30.dp),
+private fun BarSeparator() {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = ShellDimens.SEPARATOR_MARGIN_H)
+            .size(width = ShellDimens.SEPARATOR_WIDTH, height = ShellDimens.SEPARATOR_HEIGHT)
+            .background(color = BorderColor),
     )
 }
+
+internal const val BRAND = "Rule Engine"
+private const val UNTITLED = "Untitled project"
+internal const val BACK = "Back (Alt+←)"
+internal const val FORWARD = "Forward (Alt+→)"

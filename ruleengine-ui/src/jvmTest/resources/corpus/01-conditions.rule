@@ -1,0 +1,159 @@
+# Corpus: plain field conditions and how they combine.
+# A comment outside a rule block is kept by the editor because only the block is replaced.
+
+rule "c-literal-compare" {
+  description "A comparison of two literals."
+
+  when
+    1 == 1
+
+  then
+    mark "always"
+}
+
+rule "c-text-operators" {
+  when
+    note contains "gift"
+    and orderCode startsWith "OR-"
+    and orderCode endsWith "-X"
+    and orderCode regex "^OR-[0-9]{4}"
+    and orderCode equals "OR-0001-X"
+
+  then
+    label "gift-order"
+}
+
+rule "c-text-ignore-case" {
+  when
+    note equals "Rush" ignoreCase
+    or note == "rush" ignoreCase
+
+  then
+    label "rush"
+}
+
+rule "c-text-in-list" {
+  when
+    channel in ["web", "app"]
+
+  then
+    label "online"
+}
+
+rule "c-number-symbols" {
+  when
+    gross >= 500
+    and gross != 0
+    and itemCount < 20
+    and itemCount <= 50
+    and gross < -100.5
+
+  then
+    mark "odd-gross"
+}
+
+rule "c-number-between" {
+  when
+    itemCount between 2 10
+
+  then
+    label "medium-basket"
+}
+
+rule "c-boolean" {
+  when
+    isPriority equals true
+    and isPriority == true
+
+  then
+    label "priority"
+}
+
+rule "c-string-set" {
+  when
+    labels containsAny ["vip", "fragile"]
+    or labels containsAll ["checked", "packed"]
+
+  then
+    label "special-handling"
+}
+
+rule "c-dates" {
+  when
+    placedOn >= "2026-01-01"
+    and placedOn between "2026-01-01" "2026-12-31"
+    and shippedAt >= "2026-03-01T08:00:00"
+    and dueOn == "31.12.2026"
+
+  then
+    mark "this-year"
+}
+
+rule "c-field-to-field" {
+  when
+    gross > customer.creditLimit
+
+  then
+    mark "over-limit"
+}
+
+rule "c-object-path" {
+  when
+    customer.tier equals "gold"
+    and customer.country == "NL"
+
+  then
+    label "gold-nl"
+}
+
+rule "c-not-single" {
+  when
+    not channel equals "kiosk"
+    and not gross > 100
+
+  then
+    label "small-remote"
+}
+
+rule "c-not-group" {
+  when
+    not (gross > 100 and itemCount > 3)
+
+  then
+    label "light"
+}
+
+rule "c-or-of-ands" {
+  when
+    (gross > 100 and itemCount > 3)
+    or (isPriority == true and gross > 50)
+
+  then
+    label "attention"
+}
+
+rule "c-and-of-ors" {
+  when
+    (channel == "web" or channel == "app")
+    and (gross > 100 or itemCount > 3)
+
+  then
+    label "online-attention"
+}
+
+rule "c-mixed-without-parentheses" {
+  when
+    gross > 100 and itemCount > 3 or isPriority == true and gross > 50
+
+  then
+    label "attention-mixed"
+}
+
+rule "c-implicit-and" {
+  when
+    gross > 10
+    itemCount > 1
+
+  then
+    label "multi-item"
+}

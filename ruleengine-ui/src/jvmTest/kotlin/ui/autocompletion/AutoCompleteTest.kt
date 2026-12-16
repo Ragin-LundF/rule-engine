@@ -171,6 +171,11 @@ class AutoCompleteTest {
     )
 
     /** Accepts the first completion at the end of [text], the way the rule editor does. */
+    /** Joins [line]s with newlines; a line may end in the spaces the caret sits after, which a raw string hides. */
+    private fun lines(vararg line: String): String {
+        return line.joinToString(separator = "\n")
+    }
+
     private fun acceptFirst(text: String): String {
         val items = buildContextualCompletions(
             context = analyzeDslContext(text = text, cursorPos = text.length),
@@ -188,23 +193,34 @@ class AutoCompleteTest {
     /** The operator items used to insert `amount >= 0` after `amount `, which wrote the field twice. */
     @Test
     fun `an operator after a typed field does not repeat the field`() {
-        val result = acceptFirst(text = "rule \"r\" {\n  when\n    amount ")
+        val result = acceptFirst(text = lines("""rule "r" {""", "  when", "    amount "))
 
-        assertEquals(expected = "rule \"r\" {\n  when\n    amount equals 0.0", actual = result)
+        assertEquals(expected = """
+            rule "r" {
+              when
+                amount equals 0.0
+        """.trimIndent(), actual = result)
     }
 
     @Test
     fun `a value after a typed named operator does not repeat field and operator`() {
-        val result = acceptFirst(text = "rule \"r\" {\n  when\n    amount gte ")
+        val result = acceptFirst(text = lines("""rule "r" {""", "  when", "    amount gte "))
 
-        assertEquals(expected = "rule \"r\" {\n  when\n    amount gte 0.0", actual = result)
+        assertEquals(expected = """
+            rule "r" {
+              when
+                amount gte 0.0
+        """.trimIndent(), actual = result)
     }
 
     @Test
     fun `an operator after a variable does not repeat the variable`() {
-        val result = acceptFirst(text = "rule \"r\" {\n  when\n    \$total ")
+        val result = acceptFirst(text = lines("""rule "r" {""", "  when", "    \$total "))
 
-        assertEquals(expected = "rule \"r\" {\n  when\n    \$total == ", actual = result)
+        assertEquals(
+            expected = lines("""rule "r" {""", "  when", "    \$total == "),
+            actual = result,
+        )
     }
 
     // --- value placeholders ---
@@ -239,7 +255,7 @@ class AutoCompleteTest {
     fun `between placeholder on a date field is a pair of quoted dates`() {
         val def = FieldDefinition(id = FieldId(value = "dueDate"), type = FieldType.DATE, format = "dd.MM.yyyy")
         assertEquals(
-            expected = "\"31.01.2024\" \"31.01.2024\"",
+            expected = """"31.01.2024" "31.01.2024"""",
             actual = valuePlaceholderForOperator(op = "between", def = def),
         )
     }
@@ -270,7 +286,7 @@ class AutoCompleteTest {
     fun `in placeholder on a date field is a list of quoted dates in the declared format`() {
         val def = FieldDefinition(id = FieldId(value = "dueDate"), type = FieldType.DATE, format = "dd.MM.yyyy")
         assertEquals(
-            expected = "[\"31.01.2024\", \"31.01.2024\"]",
+            expected = """["31.01.2024", "31.01.2024"]""",
             actual = valuePlaceholderForOperator(op = "in", def = def),
         )
     }
@@ -279,7 +295,7 @@ class AutoCompleteTest {
     fun `in placeholder on a text field stays a text list`() {
         val def = FieldDefinition(id = FieldId(value = "purpose"), type = FieldType.TEXT)
         assertEquals(
-            expected = "[\"a\", \"b\"]",
+            expected = """["a", "b"]""",
             actual = valuePlaceholderForOperator(op = "in", def = def),
         )
     }
@@ -347,7 +363,7 @@ class AutoCompleteTest {
 
     @Test
     fun `the cursor after else is in the ELSE section`() {
-        val text = "rule \"r\" {\n  when\n    amount >= 1\n  then\n    label \"x\"\n  else\n    "
+        val text = lines("""rule "r" {""", "  when", "    amount >= 1", "  then", """    label "x"""", "  else", "    ")
 
         assertEquals(
             expected = DslSection.ELSE,
@@ -357,7 +373,15 @@ class AutoCompleteTest {
 
     @Test
     fun `the cursor after not_exists is in the NOT_EXISTS section`() {
-        val text = "rule \"r\" {\n  when\n    amount >= 1\n  then\n    label \"x\"\n  not_exists\n    "
+        val text = lines(
+            """rule "r" {""",
+            "  when",
+            "    amount >= 1",
+            "  then",
+            """    label "x"""",
+            "  not_exists",
+            "    ",
+        )
 
         assertEquals(
             expected = DslSection.NOT_EXISTS,
@@ -405,7 +429,17 @@ class AutoCompleteTest {
     /** A closing brace ends the rule, so the next token starts fresh rather than staying in a branch. */
     @Test
     fun `the cursor after the rule's closing brace is back at top level`() {
-        val text = "rule \"r\" {\n  when\n    amount >= 1\n  then\n    label \"x\"\n  else\n    label \"y\"\n}\n"
+        val text = """
+            rule "r" {
+              when
+                amount >= 1
+              then
+                label "x"
+              else
+                label "y"
+            }
+
+        """.trimIndent()
 
         assertEquals(
             expected = DslSection.TOP_LEVEL,

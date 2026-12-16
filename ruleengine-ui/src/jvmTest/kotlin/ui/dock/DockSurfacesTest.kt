@@ -5,6 +5,9 @@ import androidx.compose.material.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -16,6 +19,7 @@ import ui.AppTheme
 import ui.Bg
 import ui.RuleEditor
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -57,6 +61,7 @@ class DockSurfacesTest {
             waitForIdle()
             assertDockPresent(where = "the Builder")
             assertVisible(text = "Checks", where = "the Builder dock's tab strip")
+            assertUsagesTab(expected = false, where = "the Builder")
 
             // The Board is the canvas that had no dock at all before this, and it must be the *same*
             // one rather than a second copy.
@@ -80,6 +85,7 @@ class DockSurfacesTest {
                 waitForIdle()
                 assertDockPresent(where = "the $area area")
                 assertVisible(text = "Checks", where = "the $area dock's tab strip")
+                assertUsagesTab(expected = area != "Manifest", where = "the $area area")
             }
         }
     }
@@ -98,16 +104,25 @@ class DockSurfacesTest {
      */
     @OptIn(ExperimentalTestApi::class)
     private fun DesktopComposeUiTest.assertDockPresent(where: String) {
-        val open = onAllNodesWithText(text = "hide").fetchSemanticsNodes().isNotEmpty()
-        val shut = onAllNodesWithText(text = "show").fetchSemanticsNodes().isNotEmpty()
-        assertTrue(actual = open || shut, message = "no dock header found in $where")
+        assertTrue(actual = dockToggles() > 0, message = "no dock header found in $where")
+    }
+
+    /** Usages is the Schema's and the Actions' tab: the flow diagrams only they have. */
+    @OptIn(ExperimentalTestApi::class)
+    private fun DesktopComposeUiTest.assertUsagesTab(expected: Boolean, where: String) {
+        val tab = hasText(text = "Usages") and hasClickAction()
+        val found = onAllNodes(matcher = tab).fetchSemanticsNodes().isNotEmpty()
+        assertEquals(expected = expected, actual = found, message = "the Usages tab in $where")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun DesktopComposeUiTest.dockToggles(): Int {
+        return onAllNodesWithContentDescription(label = "Toggle dock").fetchSemanticsNodes().size
     }
 
     @OptIn(ExperimentalTestApi::class)
     private fun DesktopComposeUiTest.assertNoDock(where: String) {
-        val open = onAllNodesWithText(text = "hide").fetchSemanticsNodes().isNotEmpty()
-        val shut = onAllNodesWithText(text = "show").fetchSemanticsNodes().isNotEmpty()
-        assertTrue(actual = !open && !shut, message = "found a dock header in $where")
+        assertTrue(actual = dockToggles() == 0, message = "found a dock header in $where")
     }
 
     /** Same two-step click the screenshot test uses: the grid's button, then the dialog's. */

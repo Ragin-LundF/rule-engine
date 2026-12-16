@@ -113,19 +113,19 @@ class PlainLanguageRendererTest {
     @Test
     fun `renders every named operator as a phrase`() {
         val expected = mapOf(
-            "shipment.service equals \"express\"" to "Service is \"express\"",
-            "shipment.service contains \"exp\"" to "Service contains \"exp\"",
-            "shipment.service startsWith \"ex\"" to "Service starts with \"ex\"",
-            "shipment.service endsWith \"ss\"" to "Service ends with \"ss\"",
-            "shipment.service regex \"^ex\"" to "Service matches the pattern \"^ex\"",
-            "shipment.service in [\"a\", \"b\"]" to "Service is one of \"a\", \"b\"",
+            """shipment.service equals "express"""" to """Service is "express"""",
+            """shipment.service contains "exp"""" to """Service contains "exp"""",
+            """shipment.service startsWith "ex"""" to """Service starts with "ex"""",
+            """shipment.service endsWith "ss"""" to """Service ends with "ss"""",
+            """shipment.service regex "^ex"""" to """Service matches the pattern "^ex"""",
+            """shipment.service in ["a", "b"]""" to """Service is one of "a", "b"""",
             "shipment.transitDays gt 2" to "Transit Days is more than 2",
             "shipment.transitDays gte 2" to "Transit Days is at least 2",
             "shipment.transitDays lt 2" to "Transit Days is less than 2",
             "shipment.transitDays lte 2" to "Transit Days is at most 2",
             "shipment.declaredValue between 1000 25000" to "Declared Value is between 1000 and 25000",
-            "tags containsAny [\"vip\", \"premium\"]" to "Tags includes at least one of \"vip\", \"premium\"",
-            "tags containsAll [\"vip\", \"premium\"]" to "Tags includes all of \"vip\", \"premium\"",
+            """tags containsAny ["vip", "premium"]""" to """Tags includes at least one of "vip", "premium"""",
+            """tags containsAll ["vip", "premium"]""" to """Tags includes all of "vip", "premium"""",
         )
 
         expected.forEach { (condition, sentence) ->
@@ -185,7 +185,7 @@ class PlainLanguageRendererTest {
     fun `a date range keeps the between wording`() {
         assertEquals(
             expected = "Booked On is between 2024-01-01 and 2024-12-31",
-            actual = leafText(condition = "bookedOn between \"2024-01-01\" \"2024-12-31\""),
+            actual = leafText(condition = """bookedOn between "2024-01-01" "2024-12-31""""),
         )
     }
 
@@ -315,7 +315,10 @@ class PlainLanguageRendererTest {
     @Test
     fun `an and becomes an all node with one child per condition`() {
         val rendered = render(
-            condition = "shipment.customer.tier equals \"gold\"\n    and shipment.service contains \"express\""
+            condition = """
+                shipment.customer.tier equals "gold"
+                    and shipment.service contains "express"
+            """.trimIndent()
         )
         assertIs<PlainAll>(value = rendered)
         assertEquals(
@@ -330,7 +333,10 @@ class PlainLanguageRendererTest {
     @Test
     fun `an or becomes an any node`() {
         val rendered = render(
-            condition = "shipment.service contains \"a\"\n    or shipment.service contains \"b\""
+            condition = """
+                shipment.service contains "a"
+                    or shipment.service contains "b"
+            """.trimIndent()
         )
         assertIs<PlainAny>(value = rendered)
         assertEquals(expected = 2, actual = rendered.children.size)
@@ -347,8 +353,10 @@ class PlainLanguageRendererTest {
     @Test
     fun `nested groups keep their structure`() {
         val rendered = render(
-            condition = "(shipment.service contains \"a\" or shipment.service contains \"b\")\n" +
-                "    and amount gte 500"
+            condition = """
+                (shipment.service contains "a" or shipment.service contains "b")
+                    and amount gte 500
+            """.trimIndent()
         )
         assertIs<PlainAll>(value = rendered)
         assertIs<PlainAny>(value = rendered.children.first())

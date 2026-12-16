@@ -2,37 +2,61 @@ package ui.builder.outline
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import ui.AccentCyan
-import ui.AccentOrange
-import ui.AccentPurple
-import ui.AccentRed
+import ui.AccentGreen
 import ui.PrimaryBlue
-import ui.PrimaryBlueLight
 import ui.PrimaryGlow
 import ui.TextPrimary
 import ui.TextSecondary
+import ui.builder.BuilderToRuleDsl
 import ui.builder.OperandText
+import ui.builder.RowForm
+import ui.builder.code.LocalCodeSupport
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathStep
+import ui.builder.model.LiteralKind
 import ui.builder.model.filters
+import ui.builder.model.join
 import ui.builder.model.mutable.MutableBuilderComparison
 import ui.builder.model.mutable.MutableBuilderCondition
+import ui.builder.model.namesAField
 import ui.builder.model.orEmpty
 import ui.builder.model.selection.SelectionStep
 import ui.builder.model.slice
 import ui.builder.model.sort
+import ui.components.StatusBadge
+import ui.components.header.model.BadgeTone
+import ui.components.style.focusRing
+import ui.components.text.SeparatorWrappedText
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+
+/** Marks text the Builder keeps as written and cannot edit. */
+internal const val CODE_ONLY_FLAG = "code only"
 
 /**
  * A condition row rendered as one line of clickable tokens.
@@ -50,20 +74,16 @@ import ui.builder.model.sort
 @Composable
 internal fun ConditionTokens(
     condition: MutableBuilderCondition,
-    selectedSteps: List<SelectionStep>?,
     onSelect: (List<SelectionStep>) -> Unit,
 ) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(space = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = CanvasDimens.ROW_GAP),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (condition.negated) {
-            FlagToken(text = "not", color = AccentRed)
-        }
         Token(
             text = condition.field.ifBlank { "…" },
             color = AccentCyan,
-            selected = selectedSteps?.isEmpty() == true,
+            selected = false,
             onClick = { onSelect(emptyList()) },
         )
         Token(
@@ -71,20 +91,33 @@ internal fun ConditionTokens(
             color = TextSecondary,
             selected = false,
             onClick = { onSelect(emptyList()) },
+            style = WorkbenchType.tokenMuted,
         )
-        Token(
-            text = conditionValueText(condition = condition),
-            color = valueColour(condition = condition),
-            selected = false,
-            onClick = { onSelect(emptyList()) },
-        )
+        if (condition.valueKind == LiteralKind.RAW) {
+            CodeOnlyChip(
+                text = conditionValueText(condition = condition),
+                reason = RowForm.CODE_ONLY_LIST_REASON,
+                selected = false,
+                onClick = { onSelect(emptyList()) },
+            )
+        } else {
+            Token(
+                text = conditionValueText(condition = condition),
+                color = valueColour(condition = condition),
+                selected = false,
+                onClick = { onSelect(emptyList()) },
+            )
+        }
         if (condition.ignoreCase) {
-            FlagToken(text = "ignoreCase", color = AccentCyan)
+            StatusBadge(label = "ignoreCase", tone = BadgeTone.INFO)
         }
     }
 }
 
-/** A comparison row: the two operands around the operator, each drillable. */
+/**
+ * A comparison row: the two operands around the operator, each drillable. A bare predicate
+ * (`every(orders[paid == true])`) shows only its call, as the author wrote it and as the file will say.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Suppress("FunctionNaming")
 @Composable
@@ -94,23 +127,24 @@ internal fun ComparisonTokens(
     onSelect: (List<SelectionStep>) -> Unit,
 ) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(space = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = CanvasDimens.ROW_GAP),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (comparison.negated) {
-            FlagToken(text = "not", color = AccentRed)
-        }
         OperandTokens(
             operand = comparison.left,
             steps = listOf(SelectionStep.Left),
             selectedSteps = selectedSteps,
             onSelect = onSelect,
         )
+        if (BuilderToRuleDsl.isBarePredicate(comparison = comparison)) {
+            return@FlowRow
+        }
         Token(
             text = comparison.operator,
             color = TextSecondary,
-            selected = selectedSteps?.isEmpty() == true,
+            selected = false,
             onClick = { onSelect(emptyList()) },
+            style = WorkbenchType.tokenMuted,
         )
         OperandTokens(
             operand = comparison.right,
@@ -119,7 +153,7 @@ internal fun ComparisonTokens(
             onSelect = onSelect,
         )
         if (comparison.ignoreCase) {
-            FlagToken(text = "ignoreCase", color = AccentCyan)
+            StatusBadge(label = "ignoreCase", tone = BadgeTone.INFO)
         }
     }
 }
@@ -138,7 +172,7 @@ internal fun OperandTokens(
     selectedSteps: List<SelectionStep>?,
     onSelect: (List<SelectionStep>) -> Unit,
 ) {
-    val isSelected = selectedSteps == steps
+    val isSelected = selectedSteps.marks(steps = steps)
     when (operand) {
         is BuilderOperand.FieldRef -> PathTokens(
             path = operand.path,
@@ -149,14 +183,14 @@ internal fun OperandTokens(
 
         is BuilderOperand.Literal -> Token(
             text = OperandText.toDsl(operand = operand).ifBlank { "…" },
-            color = if (operand.numeric) AccentOrange else AccentPurple,
+            color = AccentGreen,
             selected = isSelected,
             onClick = { onSelect(steps) },
         )
 
         is BuilderOperand.ListLiteral -> Token(
             text = OperandText.toDsl(operand = operand),
-            color = AccentPurple,
+            color = AccentGreen,
             selected = isSelected,
             onClick = { onSelect(steps) },
         )
@@ -164,7 +198,7 @@ internal fun OperandTokens(
         is BuilderOperand.Aggregate -> {
             Token(
                 text = "${operand.function}(",
-                color = PrimaryBlueLight,
+                color = PrimaryBlue,
                 selected = isSelected,
                 onClick = { onSelect(steps) },
             )
@@ -191,7 +225,32 @@ internal fun OperandTokens(
             selectedSteps = selectedSteps,
             onSelect = onSelect,
         )
+
+        // One target for the whole text: nothing inside it can be selected, only the part itself.
+        is BuilderOperand.Raw -> CodeOnlyChip(
+            text = operand.dsl,
+            reason = operand.reason,
+            selected = isSelected,
+            onClick = { onSelect(steps) },
+        )
     }
+}
+
+/**
+ * C-17: text the Builder keeps as written, coloured as code and tagged "Code only". Selecting it opens the
+ * editor under the row, where the text is edited as code; a screen reader hears why it is code only.
+ */
+@Suppress("FunctionNaming")
+@Composable
+private fun CodeOnlyChip(text: String, reason: String, selected: Boolean, onClick: () -> Unit) {
+    Token(
+        text = LocalCodeSupport.current.highlight(text),
+        color = TextPrimary,
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = "$CODE_ONLY_FLAG: $reason" },
+    )
+    StatusBadge(label = "Code only", tone = BadgeTone.WARNING)
 }
 
 /**
@@ -211,7 +270,7 @@ private fun CallTokens(
 ) {
     Token(
         text = "${call.function}(",
-        color = PrimaryBlueLight,
+        color = PrimaryBlue,
         selected = selected,
         onClick = { onSelect(steps) },
     )
@@ -266,8 +325,9 @@ private fun CalcTokens(
 /**
  * A path, one token per segment, with what each segment carries shown beside it.
  *
- * The badges are the point: a silent filter, or a silent truncation that decides which elements the
- * filter then sees, is exactly what a reader must not have to open anything to discover.
+ * The badges and filters are the point: a silent filter, or a silent truncation that decides which elements the
+ * filter then sees, is exactly what a reader must not have to open anything to discover. A filter is shown as
+ * the text writes it, so a filter changed in Code never looks like the one before.
  */
 @Suppress("FunctionNaming")
 @Composable
@@ -283,130 +343,124 @@ private fun PathTokens(
         }
         val segmentSteps = steps + SelectionStep.Segment(index = depth)
         Token(
-            text = segment.name.ifBlank { "…" },
-            color = AccentCyan,
-            selected = selectedSteps == segmentSteps,
+            text = segment.join?.let { join -> OperandText.joinLabel(join = join) } ?: segment.name.ifBlank { "…" },
+            color = if (segment.name.startsWith(prefix = "$")) PrimaryBlue else AccentCyan,
+            selected = selectedSteps.marks(steps = segmentSteps),
             onClick = { onSelect(segmentSteps) },
         )
         if (segment.orEmpty) {
-            DecorationBadge(text = "or empty")
+            StatusBadge(tone = BadgeTone.INFO, label = "or empty")
         }
         segment.sort?.let { ordering ->
-            DecorationBadge(
-                text = "↕${ordering.member ?: "values"}${if (ordering.descending) "↓" else "↑"}",
+            StatusBadge(
+                tone = BadgeTone.INFO,
+                label = "↕${ordering.member ?: "values"}${if (ordering.descending) "↓" else "↑"}",
             )
         }
         segment.slice?.let { bound ->
-            DecorationBadge(text = "${if (bound.fromEnd) "last" else "first"} ${bound.count}")
+            StatusBadge(tone = BadgeTone.INFO, label = "${if (bound.fromEnd) "last" else "first"} ${bound.count}")
         }
-        val filterCount = segment.filters.size
-        if (filterCount > 0) {
-            DecorationBadge(text = if (filterCount == 1) "where" else "where $filterCount")
+        segment.filters.forEachIndexed { index, filter ->
+            if (!filter.namesAField) return@forEachIndexed
+            val filterSteps = segmentSteps + SelectionStep.Filter(index = index)
+            Token(
+                text = "[${OperandText.filterToDsl(filter = filter)}]",
+                color = TextPrimary,
+                selected = selectedSteps.marks(steps = filterSteps),
+                onClick = { onSelect(filterSteps) },
+            )
         }
     }
 }
 
-/** A clickable token. Selection is shown on the token, not on the row, so the target is obvious. */
+/**
+ * A clickable token. Hover and a selected *part* are shown on the token, so the target is obvious; a selected *row*
+ * is shown by the row's own background (C-13 `.selected`), never by one of its tokens.
+ */
 @Suppress("FunctionNaming")
 @Composable
 private fun Token(
     text: String,
-    color: androidx.compose.ui.graphics.Color,
+    color: Color,
     selected: Boolean,
     onClick: () -> Unit,
+    style: TextStyle = WorkbenchType.token,
 ) {
-    Text(
+    Token(text = AnnotatedString(text = text), color = color, selected = selected, onClick = onClick, style = style)
+}
+
+/** [Token] for text carrying its own colours; [color] colours the rest. */
+@Suppress("FunctionNaming", "LongParameterList")
+@Composable
+private fun Token(
+    text: AnnotatedString,
+    color: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    style: TextStyle = WorkbenchType.token,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS)
+    SeparatorWrappedText(
         text = text,
-        style = MaterialTheme.typography.body2,
-        color = color,
-        modifier = Modifier
-            .clip(shape = RoundedCornerShape(size = 4.dp))
-            .background(color = if (selected) PrimaryGlow else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 3.dp, vertical = 1.dp),
+        style = style,
+        color = if (hovered) PrimaryBlue else color,
+        modifier = modifier
+            .clip(shape = shape)
+            .background(color = if (selected || hovered) PrimaryGlow else Color.Transparent)
+            .focusRing(shape = shape)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = CanvasDimens.ROW_TOKEN_PADDING_H, vertical = CanvasDimens.ROW_BUTTON_PADDING_V),
     )
+}
+
+/** The opened part marks every token inside it: a token at [steps] is marked when it is that part or lies within it. */
+private fun List<SelectionStep>?.marks(steps: List<SelectionStep>): Boolean {
+    return !isNullOrEmpty() && steps.size >= size && steps.subList(fromIndex = 0, toIndex = size) == this
 }
 
 /** Structural punctuation — not a target, because there is nothing behind it to edit. */
 @Suppress("FunctionNaming")
 @Composable
 private fun Punctuation(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.body2,
-        color = TextSecondary,
-        modifier = Modifier.padding(horizontal = 1.dp),
-    )
-}
-
-/** `not` and `ignoreCase`, shown inline as part of the expression rather than as separate controls. */
-@Suppress("FunctionNaming")
-@Composable
-private fun FlagToken(text: String, color: androidx.compose.ui.graphics.Color) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
-        color = color,
-        modifier = Modifier
-            .clip(shape = RoundedCornerShape(size = 4.dp))
-            .background(color = color.copy(alpha = 0.14f))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
-    )
-}
-
-/** What a path segment carries, visible while the Inspector is elsewhere. */
-@Suppress("FunctionNaming")
-@Composable
-private fun DecorationBadge(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
-        color = PrimaryBlueLight,
-        modifier = Modifier
-            .clip(shape = RoundedCornerShape(percent = 50))
-            .background(color = PrimaryBlue.copy(alpha = 0.16f))
-            .padding(horizontal = 5.dp),
-    )
+    Text(text = text, style = WorkbenchType.tokenMuted, color = TextSecondary)
 }
 
 /** The value side of a simple condition, rendered the way the DSL will write it. */
-private fun conditionValueText(condition: MutableBuilderCondition): String {
-    return when {
-        condition.listItems.isNotEmpty() -> condition.listItems.joinToString(
-            separator = ", ",
-            prefix = "[",
-            postfix = "]",
-        ) { item -> "\"$item\"" }
-
-        condition.valueTo.isNotBlank() -> "${condition.value} ${condition.valueTo}"
-        condition.value.isBlank() -> "…"
-        else -> condition.value
+internal fun conditionValueText(condition: MutableBuilderCondition): String {
+    if (condition.listItems.isEmpty() && condition.value.isBlank() && condition.valueTo.isBlank()) {
+        return "…"
     }
+    return OperandText.conditionValueToDsl(condition = condition.toImmutable())
 }
 
-/** Numbers and booleans read as data; text reads as text. */
-private fun valueColour(condition: MutableBuilderCondition): androidx.compose.ui.graphics.Color {
-    val text = condition.value.trim()
-    return when {
-        condition.listItems.isNotEmpty() -> AccentPurple
-        text.toDoubleOrNull() != null -> AccentOrange
-        text == "true" || text == "false" -> AccentOrange
-        else -> AccentPurple
-    }
+/** A value reads as data in one colour (`.value`); a part kept as written reads as code. */
+internal fun valueColour(condition: MutableBuilderCondition): Color {
+    return if (condition.valueKind == LiteralKind.RAW) TextPrimary else AccentGreen
 }
 
-/** A statement row's text — an action, a `set` or an `add` — as one line. */
+/**
+ * C-15: a statement as one token button — its first word (the action, `set`, `add`, `extract`) as written, the rest
+ * as a value — and the "Code only" tag when part of it is kept as written.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Suppress("FunctionNaming")
 @Composable
-internal fun StatementText(text: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.body2,
-        color = TextPrimary,
-        modifier = Modifier
-            .clip(shape = RoundedCornerShape(size = 4.dp))
-            .background(color = if (selected) PrimaryGlow else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-    )
+internal fun StatementTokens(text: String, codeOnly: Boolean, onClick: () -> Unit) {
+    val head = text.substringBefore(delimiter = " ")
+    val tokens = buildAnnotatedString {
+        append(text = head)
+        withStyle(style = SpanStyle(color = AccentGreen)) { append(text = text.removePrefix(prefix = head)) }
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(space = CanvasDimens.ROW_GAP),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Token(text = tokens, color = TextPrimary, selected = false, onClick = onClick)
+        if (codeOnly) {
+            StatusBadge(label = "Code only", tone = BadgeTone.WARNING)
+        }
+    }
 }

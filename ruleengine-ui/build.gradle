@@ -54,8 +54,15 @@ kotlin {
 }
 
 // Screenshots are only regenerated on demand: ./gradlew :ruleengine-ui:jvmTest -PdocScreenshots=true
+// (README images) or -PredesignScreenshots=true (redesign review images under build/redesign-screens).
 tasks.named("jvmTest") {
+    // Tests must never write the developer's real UI settings: every Preferences.userRoot() call in the
+    // test JVM gets an in-memory store instead (PreferencesIsolationTest fails without this line).
+    systemProperty("java.util.prefs.PreferencesFactory", "ui.settings.InMemoryPreferencesFactory")
     systemProperty("docScreenshots", providers.gradleProperty("docScreenshots").getOrElse(""))
+    systemProperty("redesignScreenshots", providers.gradleProperty("redesignScreenshots").getOrElse(""))
+    // Skiko loads its native renderer with System.load; Java 25 warns unless native access is granted.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat

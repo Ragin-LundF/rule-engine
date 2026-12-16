@@ -1,6 +1,10 @@
 package ui.builder
 
 import ruleengine.dsl.ast.ValueExpressionRenderer
+import ruleengine.dsl.ast.literal.BetweenLiteral
+import ruleengine.dsl.ast.literal.ExtractionRefLiteral
+import ruleengine.dsl.ast.literal.ListLiteral
+import ruleengine.dsl.ast.literal.LiteralAst
 import ruleengine.dsl.ast.path.FieldSegmentAst
 import ruleengine.dsl.ast.path.FilterSegmentAst
 import ruleengine.dsl.ast.path.JoinSegmentAst
@@ -25,10 +29,13 @@ import ui.builder.model.BuilderTerm
 // tree mapping they generate no ids, which is what makes them safe as free functions.
 // Top-level in the same package, so every call site inside the mapper resolves unchanged.
 
-/** Maps one side of a comparison. Returns null for shapes the Builder cannot represent. */
-internal fun mapValueExpression(expr: ValueExpressionAst): BuilderOperand? {
+/** Maps one side of a comparison. A part the Builder cannot represent becomes a [BuilderOperand.Raw]. */
+internal fun mapValueExpression(expr: ValueExpressionAst): BuilderOperand {
     return when (expr) {
-        is LiteralValueAst -> literalToOperand(lit = expr.literal)
+        is LiteralValueAst -> literalToOperand(lit = expr.literal) ?: BuilderOperand.Raw(
+            dsl = ValueExpressionRenderer.render(expr = expr),
+            reason = "Uses ${unmappableLiteral(lit = expr.literal)}, which the Builder cannot edit yet.",
+        )
 
         is FieldAccessAst -> mapFieldAccess(expr = expr)
 
@@ -50,7 +57,7 @@ internal fun mapValueExpression(expr: ValueExpressionAst): BuilderOperand? {
  * the aggregate panel with its path breadcrumb is the right editor for `sum(orders.total)`, and the
  * wrong one for `daysBetween(a, b)`, which has no single collection to walk.
  */
-internal fun mapFunctionCall(expr: FunctionCallValueAst): BuilderOperand? {
+internal fun mapFunctionCall(expr: FunctionCallValueAst): BuilderOperand {
     val function = expr.name.lowercase()
     if (function in OperatorOptions.AGGREGATE_FUNCTIONS) {
         val argument = expr.arguments.singleOrNull() as? FieldAccessAst
@@ -59,13 +66,60 @@ internal fun mapFunctionCall(expr: FunctionCallValueAst): BuilderOperand? {
             return BuilderOperand.Aggregate(function = function, path = path)
         }
     }
-    val args = expr.arguments.map { argument -> mapValueExpression(expr = argument) ?: return null }
+    val args = expr.arguments.map { argument -> mapValueExpression(expr = argument) }
     return BuilderOperand.Call(function = expr.name, args = args)
 }
 
-/** Any path — plain, dotted, or filtered — becomes a [BuilderOperand.FieldRef] over path steps. */
-internal fun mapFieldAccess(expr: FieldAccessAst): BuilderOperand? {
-    return mapPath(segments = expr.path)?.let { BuilderOperand.FieldRef(path = it, optional = expr.optional) }
+/**
+ * Any path — plain, dotted, or filtered — becomes a [BuilderOperand.FieldRef] over path steps; a path the
+ * steps cannot hold (a join, a filter part with no Builder form) becomes a [BuilderOperand.Raw] as a whole.
+ */
+internal fun mapFieldAccess(expr: FieldAccessAst): BuilderOperand {
+    val path = mapPath(segments = expr.path) ?: return BuilderOperand.Raw(
+        dsl = ValueExpressionRenderer.render(expr = expr),
+        reason = "Uses ${unmappablePathPart(segments = expr.path)}, which the Builder cannot edit yet.",
+    )
+    return BuilderOperand.FieldRef(path = path, optional = expr.optional)
+}
+
+/** Names a literal no operand holds, for the reason of a raw value. */
+internal fun unmappableLiteral(lit: LiteralAst): String {
+    return when (lit) {
+        is ListLiteral -> "a nested list"
+        is BetweenLiteral -> "a between range"
+        is ExtractionRefLiteral -> "an extraction reference"
+        else -> "this value"
+    }
+}
+
+/** Names what made [mapPath] give up on [segments], for the reason of a raw path. */
+private fun unmappablePathPart(segments: List<PathSegmentAst>): String {
+    val join = segments.firstOrNull() as? JoinSegmentAst
+    if (join != null && mapJoin(segment = join) == null) {
+        // A join without a key does not validate; written as read, the validator names it.
+        val input = join.sources.firstOrNull { source -> mapPath(segments = source.path.path) == null }
+        return input?.let { source -> "joinByKey with ${unmappablePathPart(segments = source.path.path)}" }
+            ?: "joinByKey without a key"
+    }
+    return segments.filterIsInstance<FilterSegmentAst>()
+        .firstNotNullOfOrNull { segment -> unmappableFilterPart(expr = segment.expression) }
+        ?.let { part -> "$part inside a filter" } ?: "this path"
+}
+
+/** The nameless step a join reads at the start of a path, or null anywhere else or when it does not map. */
+private fun joinStep(segment: JoinSegmentAst, at: Int): BuilderPathStep? {
+    val join = mapJoin(segment = segment)?.takeIf { at == 0 } ?: return null
+    return BuilderPathStep(name = "", decorations = listOf(join))
+}
+
+/** A join whose key is written and whose every input maps to a plain path, else null. */
+private fun mapJoin(segment: JoinSegmentAst): BuilderPathDecoration.Join? {
+    val key = segment.key ?: return null
+    val inputs = segment.sources.map { source ->
+        val path = mapFieldAccess(expr = source.path) as? BuilderOperand.FieldRef ?: return null
+        BuilderPathDecoration.Join.Input(alias = source.alias, source = path)
+    }
+    return BuilderPathDecoration.Join(key = key, inputs = inputs)
 }
 
 /**
@@ -112,9 +166,8 @@ internal fun mapPath(segments: List<PathSegmentAst>): List<BuilderPathStep>? {
                 val target = steps.lastOrNull() ?: return null
                 steps[steps.lastIndex] = target.copy(decorations = target.decorations + BuilderPathDecoration.OrEmpty)
             }
-            // The Builder has no step for joined rows. Mapping nothing locks the rule as Unsupported,
-            // which leaves its text untouched instead of rewriting it without the join.
-            is JoinSegmentAst -> return null
+            // Only a path's start, read as a nameless step; anything it cannot hold keeps the path raw.
+            is JoinSegmentAst -> steps.add(joinStep(segment = segment, at = steps.size) ?: return null)
         }
     }
     return steps.ifEmpty { null }
@@ -126,35 +179,31 @@ internal fun mapPath(segments: List<PathSegmentAst>): List<BuilderPathStep>? {
  * parent becomes a nested parenthesized [BuilderOperand.Calc] term, which is what preserves
  * `(a + b) * c` through the round-trip.
  */
-internal fun mapArithmetic(expr: ArithmeticValueAst, parenthesized: Boolean): BuilderOperand? {
+internal fun mapArithmetic(expr: ArithmeticValueAst, parenthesized: Boolean): BuilderOperand {
     val terms = mutableListOf<BuilderTerm>()
-    if (!flattenArithmetic(expr = expr, into = terms)) return null
+    flattenArithmetic(expr = expr, into = terms)
     return BuilderOperand.Calc(terms = terms, parenthesized = parenthesized)
 }
 
 internal fun flattenArithmetic(
     expr: ArithmeticValueAst,
     into: MutableList<BuilderTerm>,
-): Boolean {
+) {
     val symbol = ValueExpressionRenderer.symbol(operator = expr.operator)
 
     // The parser is left-associative, so the left spine continues the same chain as long as the
     // child binds at the same precedence; otherwise it has to be parenthesized to stay faithful.
     val left = expr.left
     if (left is ArithmeticValueAst && samePrecedence(a = left.operator, b = expr.operator)) {
-        if (!flattenArithmetic(expr = left, into = into)) return false
+        flattenArithmetic(expr = left, into = into)
     } else {
-        val operand = mapOperandTerm(expr = left) ?: return false
-        into.add(BuilderTerm(operator = "", operand = operand))
+        into.add(BuilderTerm(operator = "", operand = mapOperandTerm(expr = left)))
     }
-
-    val right = mapOperandTerm(expr = expr.right) ?: return false
-    into.add(BuilderTerm(operator = symbol, operand = right))
-    return true
+    into.add(BuilderTerm(operator = symbol, operand = mapOperandTerm(expr = expr.right)))
 }
 
 /** Maps a term of an arithmetic chain, parenthesizing a nested chain of different precedence. */
-internal fun mapOperandTerm(expr: ValueExpressionAst): BuilderOperand? {
+internal fun mapOperandTerm(expr: ValueExpressionAst): BuilderOperand {
     return if (expr is ArithmeticValueAst) {
         mapArithmetic(expr = expr, parenthesized = true)
     } else {

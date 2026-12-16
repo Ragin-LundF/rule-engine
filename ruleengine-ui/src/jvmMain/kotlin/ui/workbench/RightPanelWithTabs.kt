@@ -22,8 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ui.BgElevated
 import ui.BorderColor
 import ui.PrimaryBlue
@@ -31,6 +29,10 @@ import ui.TextOnPrimary
 import ui.TextSecondary
 import ui.components.TinyButton
 import ui.components.rotateVertically
+import ui.theme.BrandColors
+import ui.theme.PanelType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
 import ui.workbench.model.mode.RightPanelTab
 
 /**
@@ -69,16 +71,16 @@ fun RightPanelWithTabs(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(height = 40.dp)
-                .clip(shape = RoundedCornerShape(size = 10.dp))
+                .height(height = ControlDimens.CONTROL_MIN_HEIGHT + ControlDimens.TAG_GAP * 2)
+                .clip(shape = RoundedCornerShape(size = CanvasDimens.BOX_RADIUS))
                 .background(color = BgElevated)
                 .border(
-                    width = 1.dp,
+                    width = ControlDimens.BORDER,
                     color = BorderColor,
-                    shape = RoundedCornerShape(size = 10.dp),
+                    shape = RoundedCornerShape(size = CanvasDimens.BOX_RADIUS),
                 )
-                .padding(all = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
+                .padding(all = ControlDimens.TAG_GAP),
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RightPanelTab.entries.forEachIndexed { index, tabEntry ->
@@ -94,7 +96,7 @@ fun RightPanelWithTabs(
             TinyButton(
                 text = "⟩",
                 onClick = onToggleExpanded,
-                modifier = Modifier.size(size = 28.dp),
+                modifier = Modifier.size(size = CanvasDimens.ROW_BUTTON_MIN_HEIGHT),
             )
         }
 
@@ -123,7 +125,9 @@ private fun CollapsedRightPanelStrip(
         TinyButton(
             text = "⟨",
             onClick = onToggleExpanded,
-            modifier = Modifier.padding(top = 6.dp).size(size = 28.dp),
+            modifier = Modifier
+                .padding(top = ControlDimens.LINK_PADDING_H)
+                .size(size = CanvasDimens.ROW_BUTTON_MIN_HEIGHT),
         )
         // The glyph carries the strip on its own: the rotated label below reads only once the eye is
         // already there, and a bare `⟨` says "something folds out" without saying what.
@@ -131,16 +135,16 @@ private fun CollapsedRightPanelStrip(
             text = "ⓘ",
             style = MaterialTheme.typography.subtitle1,
             color = PrimaryBlue,
-            modifier = Modifier.padding(top = 10.dp),
+            modifier = Modifier.padding(top = ControlDimens.CONTROL_PADDING_H),
         )
         Text(
             text = "INSPECTOR · SIMULATE",
-            style = MaterialTheme.typography.caption.copy(letterSpacing = 1.5.sp),
+            style = MaterialTheme.typography.caption.copy(letterSpacing = PanelType.TAB_HEADER_LETTER_SPACING),
             color = TextSecondary,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier
-                .padding(top = 12.dp)
+                .padding(top = ControlDimens.COL_GAP)
                 .rotateVertically(),
         )
     }
@@ -153,14 +157,14 @@ private fun RightTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (selected) PrimaryBlue else Color.Transparent
-    // TextOnPrimary, not TextPrimary: the selected tab sits on PrimaryBlue, and TextPrimary is
+    val bg = if (selected) BrandColors.PRIMARY_FILL else Color.Transparent
+    // TextOnPrimary, not TextPrimary: the selected tab sits on the primary fill, and TextPrimary is
     // near-black in the light theme.
     val textColor = if (selected) TextOnPrimary else TextSecondary
 
     Box(
         modifier = modifier
-            .clip(shape = RoundedCornerShape(size = 8.dp))
+            .clip(shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS))
             .background(color = bg)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

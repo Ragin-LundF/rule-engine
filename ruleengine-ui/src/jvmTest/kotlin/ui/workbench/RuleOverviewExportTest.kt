@@ -165,7 +165,11 @@ class RuleOverviewExportTest {
     fun `a rule file that does not parse makes the export unavailable instead of dropping its rules`() {
         val copy = Files.createTempDirectory("overview-broken")
         projectDir.toFile().copyRecursively(target = copy.toFile(), overwrite = true)
-        Files.writeString(copy.resolve("rules/route-risk.rule"), "rule \"broken\" {\n  when\n")
+        Files.writeString(copy.resolve("rules/route-risk.rule"), """
+            rule "broken" {
+              when
+
+        """.trimIndent())
 
         val result = RuleOverviewExport.export(
             state = loadedState(dir = copy),
@@ -195,7 +199,11 @@ class RuleOverviewExportTest {
         val state = loadedState()
         assertTrue(actual = !state.currentRuleFileHasUnsavedChanges())
 
-        state.ruleValue.value = state.ruleValue.value.copy(text = "rule \"edited\" {\n  when\n")
+        state.ruleValue.value = state.ruleValue.value.copy(text = """
+            rule "edited" {
+              when
+
+        """.trimIndent())
         assertTrue(actual = state.currentRuleFileHasUnsavedChanges())
     }
 }

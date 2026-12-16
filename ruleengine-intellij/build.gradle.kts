@@ -1,12 +1,13 @@
 import dev.detekt.gradle.Detekt
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import java.util.Properties
 
 plugins {
-    kotlin("jvm") version "2.4.21"
-    kotlin("plugin.compose") version "2.4.21"
-    id("org.jetbrains.intellij.platform") version "2.20.0"
-    id("dev.detekt") version "2.0.0-alpha.6"
+    kotlin("jvm") version "2.5.0"
+    kotlin("plugin.compose") version "2.5.0"
+    id("org.jetbrains.intellij.platform") version "2.20.1"
+    id("dev.detekt") version "2.0.0-alpha.8"
 }
 
 group = "io.github.ragin-lundf"
@@ -18,6 +19,11 @@ version = providers.gradleProperty("pluginVersion").getOrElse(libraryVersion)
 
 kotlin {
     jvmToolchain(25)
+    compilerOptions {
+        // The plugin runs on the IDE's own Kotlin stdlib (2.4.21 in 2026.3), so it must not call stdlib API
+        // newer than that; Kotlin 2.5 would otherwise reference classes the IDE does not have.
+        apiVersion.set(KotlinVersion.KOTLIN_2_4)
+    }
 }
 
 repositories {
@@ -58,6 +64,31 @@ sourceSets.main {
         "ui/diagrams/render/DiagramEntry.kt",
         "ui/diagrams/render/Nodes.kt",
         "ui/theme/**",
+        "ui/diagrams/model/tree/**",
+        "ui/workbench/model/history/RowAnchor.kt",
+        "ui/builder/RuleAstToBuilderMapper.kt",
+        "ui/builder/BuilderToRuleDsl.kt",
+        "ui/builder/OperandText.kt",
+        "ui/builder/model/**",
+        "ui/builder/BuilderRuleHelpers.kt",
+        "ui/builder/LiteralMapper.kt",
+        "ui/builder/ValueExpressionMapper.kt",
+        "ui/components/text/SeparatorBreaks.kt",
+        "ui/components/text/SeparatorWrappedText.kt",
+        "ui/components/text/HintFreeClipboard.kt",
+        // The UI declares plainText as expect/actual, which a plain JVM module cannot compile.
+        "ui/components/text/PlainClipText.kt",
+        "ui/builder/FilterMapper.kt",
+        "ui/components/Chips.kt",
+        "ui/components/style/FocusRing.kt",
+        "ui/components/header/model/BadgeTone.kt",
+        // Theme.kt itself needs material; the colour tokens the diagram reads are re-declared in ui/DiagramColorTokens.kt.
+        "ui/DiagramColorTokens.kt",
+        "ui/RuleDslBlocks.kt",
+        "ui/tester/TraceView.kt",
+        "ui/tester/model/**",
+        "ui/workbench/rules/RuleTableSummaries.kt",
+        "ui/workbench/rules/model/**",
         // The IDE bundles Compose foundation but not material; the diagram's `Text` comes from here.
         "androidx/compose/material/**",
     )

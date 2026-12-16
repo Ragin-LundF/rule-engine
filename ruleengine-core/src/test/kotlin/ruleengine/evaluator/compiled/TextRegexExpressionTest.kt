@@ -134,7 +134,7 @@ class TextRegexExpressionTest {
     private companion object {
         // Exponential backtracking: 30 word characters followed by a character that cannot end the match.
         // The back-reference keeps the JDK from memoising the loop, which defuses `^(\w+\s?)*$` alone.
-        const val CATASTROPHIC_PATTERN = "^(\\w+\\s?)*\\1$"
+        const val CATASTROPHIC_PATTERN = """^(\w+\s?)*\1$"""
         val CATASTROPHIC_INPUT = "a".repeat(n = 30) + "!"
         // An alternation under `*` recurses once per repetition, so a long input overflows the stack.
         const val STACK_OVERFLOW_PATTERN = "^(a|b)*$"

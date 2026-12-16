@@ -431,7 +431,7 @@ class AdvancedExpressionRoundTripTest {
         val catalog = BuilderCatalog.of(fields = schema.fields.values.map { it.toCatalogFieldInfo() })
         val operators = OperandRules.operatorsFor(
             left = pathOperand(dotted = "purpose"),
-            right = BuilderOperand.Literal(text = "rent", numeric = false),
+            right = BuilderOperand.Literal(text = "rent"),
             fields = catalog,
         )
         assertEquals(expected = OperatorOptions.COMPARISON_TEXT, actual = operators)
@@ -520,24 +520,6 @@ class AdvancedExpressionRoundTripTest {
         assertRoundTrips(
             condition = """min(sumByKey("month", sales.amount, refunds.amount)) >= 0"""
         )
-    }
-
-    /**
-     * The Builder has no step for joined rows. Locking the rule is what keeps the join in the file:
-     * a locked rule generates no text, so the editor leaves what the author wrote untouched.
-     */
-    @Test
-    fun `a row join locks the rule and leaves its text untouched`() {
-        val condition = """count(joinByKey("month", sale: sales.amount, refund: refunds.amount)""" +
-            """[sale > refund]) >= 1"""
-        val ast = Parser(input = wrap(condition = condition)).parseRules().single()
-
-        val rule = RuleAstToBuilderMapper.map(rule = ast)
-
-        assertTrue(actual = rule is BuilderRule.Unsupported, message = "a join must lock the rule, got $rule")
-        val state = BuilderEditorState.fromBuilderRule(rule = rule)
-        assertTrue(actual = state.isLocked)
-        assertEquals(expected = null, actual = BuilderToRuleDsl.generate(state = state))
     }
 
     /** A bare predicate is desugared to `== true` by the parser; the Builder must not lose that. */

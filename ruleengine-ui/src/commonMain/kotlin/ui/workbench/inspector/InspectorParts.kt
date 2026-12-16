@@ -8,21 +8,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Divider
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import ui.AccentOrange
 import ui.BgElevated
 import ui.BorderColor
@@ -31,6 +35,15 @@ import ui.TextMuted
 import ui.TextPrimary
 import ui.TextSecondary
 import ui.builder.components.row.PlainTextField
+import ui.components.AccentTile
+import ui.components.SecondaryButton
+import ui.components.TinyButton
+import ui.components.icons.WorkbenchIcons
+import ui.components.input.FieldLabel
+import ui.components.style.focusRing
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
 
 /**
  * The pieces every inspector is built from.
@@ -45,9 +58,9 @@ import ui.builder.components.row.PlainTextField
 @Composable
 internal fun InspectorHeading(title: String, kind: String) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
     ) {
         // Ellipsized, and it must be: at 260dp a dotted member path is wider than the panel, and the
         // badge would otherwise be pushed out of it. The full path is in the crumb trail above.
@@ -68,26 +81,27 @@ internal fun InspectorHeading(title: String, kind: String) {
             modifier = Modifier
                 .clip(shape = RoundedCornerShape(percent = 50))
                 .background(color = PrimaryBlue.copy(alpha = CHIP_ALPHA))
-                .padding(horizontal = 7.dp, vertical = 2.dp),
+                .padding(horizontal = ControlDimens.TAG_PADDING_H, vertical = ControlDimens.TAG_PADDING_V),
         )
     }
 }
 
-/** A group heading, with a rule above it so the break reads as deliberate. */
+/** A group heading with a tile in the [kind] colour, and a rule above it so the break reads as deliberate. */
 @Suppress("FunctionNaming")
 @Composable
-internal fun InspectorGroup(title: String, note: String? = null) {
+internal fun InspectorGroup(kind: InspectorKind, title: String, note: String? = null) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Divider(
             color = BorderColor,
-            thickness = 1.dp,
-            modifier = Modifier.fillMaxWidth().padding(top = GROUP_GAP, bottom = 8.dp),
+            thickness = ControlDimens.BORDER,
+            modifier = Modifier.fillMaxWidth().padding(top = ControlDimens.PAD, bottom = ControlDimens.CONTROL_GAP),
         )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = ControlDimens.TAG_GAP),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
         ) {
+            AccentTile(icon = kind.icon, color = kind.color, soft = kind.soft, size = ControlDimens.ICON_SMALL)
             Text(
                 text = title.uppercase(),
                 style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
@@ -124,38 +138,31 @@ internal fun InspectorTextField(
 ) {
     if (wide) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = ControlDimens.FIELD_MARGIN_V),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.caption,
-                color = TextMuted,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier.width(width = LABEL_GUTTER),
-            )
+            FieldLabel(text = label, gutter = true)
             PlainTextField(
                 value = value,
                 placeholder = placeholder,
                 onValueChange = onValueChange,
-                enabled = enabled,
+                readOnly = !enabled,
                 modifier = Modifier.weight(weight = 1f),
             )
         }
         return
     }
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = ControlDimens.FIELD_MARGIN_V),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.LABEL_GAP),
     ) {
-        Text(text = label, style = MaterialTheme.typography.caption, color = TextMuted)
+        FieldLabel(text = label)
         PlainTextField(
             value = value,
             placeholder = placeholder,
             onValueChange = onValueChange,
-            enabled = enabled,
+            readOnly = !enabled,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -169,7 +176,7 @@ internal fun InspectorNote(text: String, warning: Boolean = false) {
         text = text,
         style = MaterialTheme.typography.caption,
         color = if (warning) AccentOrange else TextSecondary,
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = ControlDimens.TAG_GAP),
     )
 }
 
@@ -184,13 +191,13 @@ internal fun InspectorDrillChip(
 ) {
     Row(
         modifier = Modifier
-            .clip(shape = RoundedCornerShape(size = 6.dp))
+            .clip(shape = ROW_SHAPE)
             .background(color = BgElevated)
-            .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 6.dp))
+            .border(width = ControlDimens.BORDER, color = BorderColor, shape = ROW_SHAPE)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = ControlDimens.CONTROL_GAP, vertical = ControlDimens.LINK_PADDING_V),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.LINK_PADDING_H),
     ) {
         Text(
             text = label,
@@ -220,16 +227,70 @@ internal fun InspectorAddButton(label: String, onClick: () -> Unit) {
         maxLines = 1,
         softWrap = false,
         modifier = Modifier
-            .padding(top = 6.dp, bottom = 2.dp)
-            .clip(shape = RoundedCornerShape(size = 6.dp))
+            .padding(top = ControlDimens.INSPECTOR_ADD_GAP)
+            .clip(shape = ROW_SHAPE)
             .border(
-                width = 1.dp,
+                width = ControlDimens.BORDER,
                 color = PrimaryBlue.copy(alpha = BORDER_ALPHA),
-                shape = RoundedCornerShape(size = 6.dp),
+                shape = ROW_SHAPE,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = ControlDimens.CONTROL_GAP, vertical = ControlDimens.LINK_PADDING_V),
     )
+}
+
+/** C-34 header: h2 "Inspector" and the close button that collapses the right panel. */
+@Suppress("FunctionNaming")
+@Composable
+internal fun InspectorHeader(onClose: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = ControlDimens.PAD, top = ControlDimens.PAD, end = ControlDimens.PAD),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Inspector",
+            style = WorkbenchType.h2,
+            color = TextPrimary,
+            modifier = Modifier.weight(weight = 1f).semantics { heading() },
+        )
+        TinyButton(text = "Close Inspector", icon = WorkbenchIcons.Close, onClick = onClose)
+    }
+}
+
+/** "Show usages" / "Hide usages", and the rules behind the count when open. Nothing when no rule is named. */
+@Suppress("FunctionNaming")
+@Composable
+internal fun InspectorUsageList(readers: List<String>) {
+    if (readers.isEmpty()) return
+    var shown by remember(readers) { mutableStateOf(value = false) }
+    SecondaryButton(text = if (shown) "Hide usages" else "Show usages", onClick = { shown = !shown }, flat = true)
+    if (shown) {
+        val openRule = LocalOpenRule.current
+        readers.forEach { rule ->
+            Text(
+                text = rule,
+                style = MaterialTheme.typography.body2.copy(fontFamily = FontFamily.Monospace),
+                color = if (openRule == null) TextPrimary else PrimaryBlue,
+                modifier = if (openRule == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        .focusRing(shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS))
+                        .semantics { contentDescription = "Open rule $rule" }
+                        .clickable(role = Role.Button, onClick = { openRule(rule) })
+                },
+            )
+        }
+    }
+}
+
+/** The danger button that removes the inspected declaration; the caller supplies the guarded removal. */
+@Suppress("FunctionNaming")
+@Composable
+internal fun InspectorRemoveButton(label: String, onClick: () -> Unit) {
+    SecondaryButton(text = label, onClick = onClick, danger = true)
 }
 
 /** What the file will say about the inspected thing. */
@@ -242,14 +303,13 @@ internal fun InspectorEcho(text: String) {
         color = TextSecondary,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 6.dp))
+            .clip(shape = ROW_SHAPE)
             .background(color = BgElevated)
-            .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 6.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .border(width = ControlDimens.BORDER, color = BorderColor, shape = ROW_SHAPE)
+            .padding(horizontal = ControlDimens.CONTROL_PADDING_H, vertical = ControlDimens.CONTROL_GAP),
     )
 }
 
-private val GROUP_GAP: Dp = 18.dp
-private val LABEL_GUTTER: Dp = 96.dp
+private val ROW_SHAPE = RoundedCornerShape(size = CanvasDimens.ROW_RADIUS)
 private const val CHIP_ALPHA: Float = 0.16f
 private const val BORDER_ALPHA: Float = 0.45f

@@ -40,12 +40,11 @@ object ManifestYamlBridge {
     }
 
     fun toYaml(state: ManifestEditorState): String {
-        // An entry is kept as soon as it has an id. Dropping the ones with no files yet would make a
-        // freshly added entry disappear on save, before the user has had the chance to give it any.
-        val nonEmptyEntries = state.entries.filter { it.id.isNotBlank() }
+        // Every entry is written, even one without files or without an id: dropping it would lose it on
+        // save, and a blank id is a manifest issue the Checks show, not a reason to delete the entry.
         val manifest = ProjectManifest(
             name = state.name.takeIf { it.isNotBlank() },
-            entries = nonEmptyEntries.map {
+            entries = state.entries.map {
                 // Trimmed on the way out: surrounding whitespace survives quoting intact, so an
                 // accidental " accounts " would be written as a scope no field of that name matches.
                 ruleengine.manifest.ManifestEntry(

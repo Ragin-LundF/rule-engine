@@ -1,5 +1,6 @@
 package ui.actions
 
+import ruleengine.core.domain.dto.action.ActionDefinition
 import ui.actions.model.ActionEditorState
 import ui.actions.model.EditableAction
 import ui.schema.IssueLevel
@@ -64,15 +65,13 @@ object ActionIssues {
             )
         }
 
-        // Not a defect in the schema — the engine is happy — but the Builder can only fill in one
-        // argument, so saying so where the declaration is made saves the discovery later.
-        if (action.argTypes.size > 1) {
+        if (action.argTypes.size > ActionDefinition.MAX_ARGUMENTS) {
             add(
                 element = SchemaIssue(
-                    level = IssueLevel.NOTE,
+                    level = IssueLevel.ERROR,
                     path = action.name,
-                    message = "${action.argTypes.size} arguments — the Builder fills in one, so a rule " +
-                        "emitting this has to be written in the Code view.",
+                    message = "${action.argTypes.size} arguments, but the rule language allows at most " +
+                        "${ActionDefinition.MAX_ARGUMENTS} per action, so this action cannot be used.",
                 ),
             )
         }

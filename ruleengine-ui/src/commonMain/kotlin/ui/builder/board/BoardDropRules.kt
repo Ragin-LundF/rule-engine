@@ -3,7 +3,9 @@ package ui.builder.board
 import ruleengine.core.domain.dto.RuleBranch
 import ui.builder.board.model.DropTarget
 import ui.builder.model.mutable.BuilderEditorState
+import ui.builder.model.mutable.groupById
 import ui.builder.model.mutable.groupIdContaining
+import ui.builder.model.mutable.groupJoin
 import ui.builder.model.mutable.moveConditionInto
 import ui.builder.model.mutable.moveStatement
 
@@ -13,7 +15,7 @@ import ui.builder.model.mutable.moveStatement
  * Separated from the gesture and from the rendering because these are statements about the *rule*, not
  * about the pointer: dropping a row on itself changes nothing, and moving the last `then` action out of
  * `then` produces a rule the DSL cannot express. Both must be refused identically however the gesture
- * arrives — by drag today, by keyboard later — and a refusal has to carry a reason, because a drag that
+ * arrives — by drag or by the row's move menu — and a refusal has to carry a reason, because a drag that
  * silently springs back is indistinguishable from a broken drag.
  */
 
@@ -52,6 +54,10 @@ private fun validateRowDrop(
         target.groupId == nodeId -> "A group cannot be dropped into itself."
         isInside(state = state, ancestorId = nodeId, candidateId = target.groupId) ->
             "A group cannot be dropped inside itself."
+
+        // A row joins with the group's own join; a group mixing AND and OR has none, so the result would be a guess.
+        state.groupById(id = target.groupId)?.let { group -> groupJoin(group = group) } == null ->
+            "Not moved: this group mixes AND and OR. Give its rows one join first."
 
         else -> null
     }

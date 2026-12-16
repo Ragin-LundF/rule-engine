@@ -25,10 +25,14 @@ import ui.builder.model.catalog.CatalogActionInfo
 import ui.builder.model.catalog.CatalogFieldInfo
 import ui.builder.toCatalogFieldInfo
 import ui.diagrams.model.RuleSource
+import ui.editor.rules.WHOLE_ENTRY_BUFFER
+import ui.editor.rules.parseRulesOrNull
 import ui.workbench.model.UiDiagnostic
 import ui.workbench.model.catalog.CatalogField
 import ui.workbench.model.catalog.CatalogRule
 import ui.workbench.model.catalog.CatalogRuleStatus
+import ui.workbench.model.catalog.ReadingRulesModel
+import ui.workbench.model.workspace.EarlierVariable
 
 /**
  * The lists the workbench derives from a parsed schema, action schema and rule set.
@@ -48,8 +52,9 @@ import ui.workbench.model.catalog.CatalogRuleStatus
 internal fun catalogFieldsFrom(
     schema: FieldSchema?,
     rules: List<RuleAst> = emptyList(),
+    scope: String? = null,
 ): List<CatalogField> {
-    val readers = fieldReaderCounts(rules = rules)
+    val readers = fieldReadersFrom(rules = rules, schema = schema, scope = scope)
     return schema?.fields?.values?.map { def ->
         CatalogField(
             id = def.id.value,
@@ -57,23 +62,56 @@ internal fun catalogFieldsFrom(
             operators = def.operators.map { it.value },
             normalizers = def.normalizers.map { it.value },
             alias = def.alias,
-            usages = readers[def.id.value] ?: 0,
+            usages = readers[def.id.value]?.size ?: 0,
         )
     } ?: emptyList()
 }
 
 /**
- * How many rules read each field path.
- *
- * `FieldUsage.fieldsOf` returns a set per rule, so flattening and counting gives rules-per-path
- * rather than reads-per-path: a rule naming the same field in three conditions still counts once,
- * which is what "2 rules" has to mean to be worth showing. Counted once for the whole catalog rather
- * than once per field, so the cost is one walk of the rule set instead of one per field.
+ * The rules to count readers and emitters over, per file: its parse, else its last good parse, else its
+ * saved text. A count must never fail open — a file that stops parsing mid-edit would otherwise read as
+ * "nobody uses this" and let a used field be deleted. Records each good parse in [lastGood].
  */
-private fun fieldReaderCounts(rules: List<RuleAst>): Map<String, Int> {
-    return rules.flatMap { rule -> FieldUsage.fieldsOf(rule = rule) }
-        .groupingBy { path -> path }
-        .eachCount()
+internal fun readingRulesOf(
+    parses: List<Pair<String, List<RuleAst>?>>,
+    lastGood: MutableMap<String, List<RuleAst>>,
+    savedText: (String) -> String?,
+): ReadingRulesModel {
+    var unparsable: String? = null
+    val rules = parses.flatMap { (path, parsed) ->
+        if (parsed != null) {
+            lastGood[path] = parsed
+        }
+        parsed
+            ?: lastGood[path]
+            ?: savedText(path)?.let { text -> parseRulesOrNull(text = text) }
+            ?: emptyList<RuleAst>().also { unparsable = unparsable ?: path }
+    }
+    return ReadingRulesModel(
+        rules = rules,
+        unparsableFile = unparsable?.let { path -> if (path == WHOLE_ENTRY_BUFFER) "the open rules" else path },
+    )
+}
+
+/**
+ * The rules that read each field path, by rule id.
+ *
+ * `FieldUsage.fieldsOf` returns a set per rule, so a rule naming the same field in three conditions is
+ * listed once — "2 rules" has to mean rules, not reads. Paths are declared paths: a read through an
+ * alias counts for the field it names, resolved against the document [schema], and a scoped entry's
+ * member reads count under their collection ([scope]) — the paths the Schema area shows. One walk of
+ * the rule set for the whole catalog rather than one per field.
+ */
+internal fun fieldReadersFrom(
+    rules: List<RuleAst>,
+    schema: FieldSchema?,
+    scope: String? = null,
+): Map<String, List<String>> {
+    return rules
+        .flatMap { rule ->
+            FieldUsage.fieldsOf(rule = rule, schema = schema, scope = scope).map { path -> path to rule.id }
+        }
+        .groupBy(keySelector = { (path, _) -> path }, valueTransform = { (_, ruleId) -> ruleId })
 }
 
 /**
@@ -133,18 +171,52 @@ internal fun builderCatalogVariablesFrom(
     uptoRuleId: String?,
 ): List<CatalogFieldInfo> {
     val variables = LinkedHashMap<String, CatalogFieldInfo>()
+    forEachEarlierAssignment(files = files, uptoRuleId = uptoRuleId) { _, _, assignment ->
+        variables.putVariable(assignment = assignment)
+    }
+    return variables.values.toList()
+}
+
+/**
+ * The variables rules before [uptoRuleId] publish, each with the first rule that publishes it — the context
+ * column's "Earlier variables", whose links jump to that rule. Unlike [builderCatalogVariablesFrom] the open
+ * rule's own `add` clauses are left out (they are not earlier, and would link to the rule itself), and with
+ * no rule open nothing is earlier.
+ */
+internal fun earlierVariablesFrom(files: List<RuleSource>, uptoRuleId: String?): List<EarlierVariable> {
+    if (uptoRuleId == null) return emptyList()
+    val variables = LinkedHashMap<String, EarlierVariable>()
+    forEachEarlierAssignment(files = files, uptoRuleId = uptoRuleId) { file, rule, assignment ->
+        if (rule.id == uptoRuleId) return@forEachEarlierAssignment
+        // The first assignment of a name is its producer.
+        if (assignment.name !in variables) {
+            variables[assignment.name] = EarlierVariable(
+                name = "\$${assignment.name}",
+                producerRuleId = rule.id,
+                producerFile = file.relativePath.takeUnless { path -> path == WHOLE_ENTRY_BUFFER },
+            )
+        }
+    }
+    return variables.values.toList()
+}
+
+/** Walks the assignments in scope at [uptoRuleId] in run order (see [builderCatalogVariablesFrom]). */
+private fun forEachEarlierAssignment(
+    files: List<RuleSource>,
+    uptoRuleId: String?,
+    visit: (RuleSource, RuleAst, VariableAssignmentAst) -> Unit,
+) {
     for (file in files) {
         for (rule in file.rules) {
             val assignments = rule.assignments + rule.elseAssignments + rule.notExistsAssignments
             if (rule.id == uptoRuleId) {
                 assignments.filter { assignment -> assignment.kind == AssignmentKindAst.ADD }
-                    .forEach { assignment -> variables.putVariable(assignment = assignment) }
-                return variables.values.toList()
+                    .forEach { assignment -> visit(file, rule, assignment) }
+                return
             }
-            assignments.forEach { assignment -> variables.putVariable(assignment = assignment) }
+            assignments.forEach { assignment -> visit(file, rule, assignment) }
         }
     }
-    return variables.values.toList()
 }
 
 private fun MutableMap<String, CatalogFieldInfo>.putVariable(assignment: VariableAssignmentAst) {
@@ -206,28 +278,30 @@ internal fun catalogActionsFrom(
     actions: ActionSchema?,
     rules: List<RuleAst> = emptyList(),
 ): List<CatalogActionInfo> {
-    val emitters = actionEmitterCounts(rules = rules)
+    val emitters = actionEmitters(rules = rules)
     return actions?.actions?.values?.map { def ->
         CatalogActionInfo(
             name = def.name,
             argType = def.argTypes.joinToString { it.name.lowercase() },
-            usages = emitters[def.name] ?: 0,
+            usages = emitters[def.name]?.size ?: 0,
+            emitters = emitters[def.name].orEmpty(),
         )
     } ?: emptyList()
 }
 
 /**
- * How many rules emit each action name.
+ * The ids of the rules that emit each action name.
  *
  * All three branches count, and a rule emitting the same action from two of them counts once: only
  * one branch of a rule ever runs, so "2 rules emit this" is a claim about rules, not about clauses.
  */
-private fun actionEmitterCounts(rules: List<RuleAst>): Map<String, Int> {
-    return rules.flatMap { rule ->
-        (rule.actions + rule.elseActions + rule.notExistsActions).map { it.name }.distinct()
-    }
-        .groupingBy { name -> name }
-        .eachCount()
+private fun actionEmitters(rules: List<RuleAst>): Map<String, List<String>> {
+    return rules
+        .flatMap { rule ->
+            (rule.actions + rule.elseActions + rule.notExistsActions).map { it.name }.distinct()
+                .map { name -> name to rule.id }
+        }
+        .groupBy(keySelector = { (name, _) -> name }, valueTransform = { (_, ruleId) -> ruleId })
 }
 
 /** Actions for the builder: the first argument type only, defaulting to `string`. */

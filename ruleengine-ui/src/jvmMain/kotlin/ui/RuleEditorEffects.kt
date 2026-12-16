@@ -58,8 +58,9 @@ private fun TrackCursorContext(state: RuleEditorState) {
 /**
  * Validates the rule text after a pause in typing.
  *
- * Silently drops a parse failure — unlike the Validate button, which reports it. This pass runs
- * while the author is mid-keystroke, where half-written text failing to parse is the normal state.
+ * A parse failure goes to Checks only, not to the status line like the Validate button's: this pass runs
+ * while the author is mid-keystroke, where half-written text failing to parse is the normal state — but
+ * Checks must never say "ok" for text that does not parse.
  */
 @Suppress("FunctionNaming")
 @Composable
@@ -92,7 +93,9 @@ private fun DebouncedValidation(state: RuleEditorState) {
                 )
             }
 
-            is RuleValidationOutcome.Threw -> Unit
+            is RuleValidationOutcome.Threw -> {
+                state.diagnosticsList.value = RuleValidationRunner.parseProblems(cause = outcome.cause)
+            }
         }
     }
 }

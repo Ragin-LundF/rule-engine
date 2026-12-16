@@ -5,6 +5,89 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.16.0
+
+### Added
+- **The Schema canvas folds a structure's members.** The `PATH MEMBERS` caption of an object or collection with
+  members is a fold button (mouse and keyboard; its name says expanded or collapsed). A fold lasts for the
+  session across selections and areas, and selecting a member of a folded structure unfolds it.
+
+### Changed
+- **Dependencies updated to their latest stable versions.**
+    - Gradle wrapper 9.8.2 → 9.9.4
+    - Kotlin 2.4.21 → 2.5.0. The IntelliJ plugin compiles against Kotlin API 2.4, because it runs on the IDE's
+      own stdlib (2.4.21 in 2026.3). Without that, every exhaustive `when` used a 2.5-only stdlib class, which
+      the Plugin Verifier reported 57 times as a possible `NoClassDefFoundError`. The deprecated
+      `-Xjvm-default=all` is now `-jvm-default=no-compatibility`, and the compiler warnings Kotlin 2.5 and the
+      IDE APIs reported (unused results, a redundant `else`, needless `?.`, deprecated file-chooser,
+      open-file, read-action and daemon-restart calls) are fixed.
+    - Compose Multiplatform 1.12.2 → 1.13.0. Every text field now uses the state-based `BasicTextField` /
+      `OutlinedTextField` (`TextFieldState`), as the value-based ones are deprecated. The documents stay
+      `TextFieldValue` and strings; one shared bridge keeps the two in step. Highlighting is an
+      `OutputTransformation`. The stray shortcut space and the `}` dedent are an `InputTransformation`.
+      Enter, Tab and completions edit the field directly, so a key pressed right after typing never works
+      on the text from before. Text loaded from outside (another file, a Builder edit) clears the field's
+      undo history, so undo cannot bring back another document's text. The UI tests are free of compiler
+      warnings too.
+    - Dokka 2.3.0 → 2.3.1
+    - IntelliJ Platform Gradle Plugin 2.20.0 → 2.20.1
+    - detekt 2.0.0-alpha.6 → 2.0.0-alpha.8. Its new default rule `StringShouldBeRawString` is followed:
+      strings with several escapes are raw strings now (`"""…"""`, multi-line text with `trimIndent()`).
+      Text that interpolates a value spanning lines, or that keeps trailing spaces, is joined line by line
+      instead, so its content stays exactly as before.
+    - Jackson stays on 3.2.4: in 3.3 the `BlackbirdModule` needs the jar's Java 25 classes, which the IDE's
+      plugin class loader does not see, so no schema loaded in the IntelliJ plugin.
+
+- **A release is uploaded to Maven Central as one deployment.** JReleaser now runs only in the root
+  project: `ruleengine-model`, `ruleengine-core` and `ruleengine-ui` are staged into the root
+  `build/staging-deploy` and sent in a single upload, instead of one deployment per module. The release
+  workflow is unchanged (`publish`, then `jreleaserDeploy`).
+
+### Fixed
+- **An action declaring more than one argument type is reported.** The rule language takes at most one
+  argument per action, so such an action could never be used. The schema still loads; the `Validator`
+  reports the action ("Action 'x' declares 2 argument types, but the rule language allows at most 1
+  argument per action"), the editor's action checks show it as an error, the action Inspector offers only
+  one argument, and the IntelliJ plugin's JSON schema limits `argTypes` to one item.
+  `ActionDefinition.MAX_ARGUMENTS` holds the limit.
+- **A field read only through its alias counts as read.** `FieldUsage.fieldsOf(rule, schema, scope)` resolves
+  names as the compiler does (aliases, flat dotted fields, filter names against the collection's members and
+  then the document) and reports a scoped entry's member reads under their collection. The editor no longer
+  lets such a field be deleted, and its usage counts and the field flow diagram include those rules. While a rule file does not parse, deleting an action is refused
+  like deleting a field ("Fix the rule text first").
+- **The visual rule editor never changes or hides what the DSL says.**
+  - No rule is locked any more. Parts the Builder cannot edit visually yet (`joinByKey`, a nested list
+    inside a filter, nested lists, list action arguments) are shown as their exact DSL text with a "Code only"
+    tag and written back unchanged; the rest of the rule stays editable. A code-only value is edited as code
+    in Visual, and so are lists a plain row cannot hold and list action arguments: the text is read back in
+    its place on Enter or Apply, and text that does not read as one value is refused with the reason while
+    the rule keeps the old text.
+  - A rule the Builder still cannot map is shown read-only in Visual with the reason, an "Open Code" button
+    and its whole block as written.
+  - Quoted values keep their quotes (`code == "100"`, `["100", "true", "$x"]`, `"$abc"`), also in action
+    arguments and `set`/`add` values. A value typed into the Builder is quoted by the schema type of its field.
+  - `ignoreCase` inside a filter is kept; its toggle is offered only for `==` and `!=`.
+  - A filter with `and`, `or` and `not` (`[a == 1 and (b == 2 or not c == 3)]`) is edited part by part: each
+    part opens its own filter editor, and its join, NOT and brackets are changed as in the rule's conditions,
+    with the meaning stated the way the engine reads it (`and` before `or`). "+ and" / "+ or" add a part,
+    × removes one (down to one part the filter is a simple filter again), and a switched join is grouped at
+    once as the engine reads it.
+  - `not not` on a condition row or in a filter keeps both negations (shown as `not (not …)`).
+  - Comments inside a rule block move above the block instead of being deleted on a visual edit.
+  - Renaming a rule keeps its description, branches, `set`/`add` and `stop`, and changes only the rule's own
+    header (not mentions in comments). A visual edit can no longer append a duplicate copy of a rule.
+  - The board, its warnings and the manifest variable flow show every variable a rule reads or sets, including
+    reads in filters, action arguments and `set`/`add` values, and for rules shown read-only.
+  - A rule that reads a variable it set itself in an earlier `set` of the same branch no longer gets a false ⚠
+    on the board, the navigator or the manifest flow. A read in the condition, before the rule's own `set`, or
+    in a branch that does not set it still warns.
+  - A rule that guards its own `add` (`not $topics contains "x"` … `add "x" to topics`) no longer gets a
+    false ⚠ or a "resolves to null on every run" message, as in the support-triage sample: a missing list
+    reads as empty, so the guard holds. `set load = $load + 1` without an earlier producer still warns.
+- **Rendered conditions read back as the same condition.** The catalog's technical condition, trace
+  labels and diagram texts now keep the parentheses of nested `and`/`or` and `not (…)`, write
+  `ignoreCase`, and quote date bounds of `between`. Before, `(a or b) and c` was shown as `a or b and c`.
+
 ## 1.15.0
 
 ### Added

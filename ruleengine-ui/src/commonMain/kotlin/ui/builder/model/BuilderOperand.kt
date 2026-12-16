@@ -1,5 +1,6 @@
 package ui.builder.model
 
+import ui.builder.OperandText
 
 /**
  * One side of a comparison in Builder mode — the visual counterpart of the engine's
@@ -26,18 +27,35 @@ sealed interface BuilderOperand {
         val optional: Boolean = false,
     ) : BuilderOperand
 
-    /** A literal value. [numeric] decides whether the DSL renders it quoted. */
-    data class Literal(val text: String, val numeric: Boolean = false) : BuilderOperand
+    /**
+     * A literal value. [kind] decides how the DSL renders it — the kind it was read with, or one the
+     * Builder fixed. Null means it was typed into the Builder: it is then written by [valueType], the
+     * declared type of the field on the other side (see `OperandText.typedKind`), kept current as that
+     * side changes; with no type it is quoted unless it reads as a number, a boolean or a variable read.
+     */
+    data class Literal(
+        val text: String,
+        val kind: LiteralKind? = null,
+        val valueType: String? = null,
+    ) : BuilderOperand
 
     /**
      * A written-out list, e.g. `["fragile", "liquid"]`.
      *
      * Only ever the right side of a membership test — `in`, `containsAny`, `containsAll` — since
-     * every ordering or equality against a whole list evaluates to false. Each item keeps its text
-     * and is quoted on the way out unless it reads as a number, the same rule a single [Literal]
-     * follows.
+     * every ordering or equality against a whole list evaluates to false. Each item is written the way
+     * a single [Literal] is: by its [itemKinds] entry, or by [itemType] when it has none.
+     *
+     * [readItems] are the items as read from the rule text, with their kinds; empty for a list typed into
+     * the Builder. They ride along unchanged when an editor copies the list with new [items], which is
+     * what lets an untouched item keep its kind without the editor knowing about kinds.
      */
-    data class ListLiteral(val items: List<String>) : BuilderOperand
+    data class ListLiteral(
+        val items: List<String>,
+        val readItems: List<Literal> = emptyList(),
+        /** The schema type a typed item is written by, as [Literal.valueType]; null when unknown. */
+        val itemType: String? = null,
+    ) : BuilderOperand
 
     /**
      * An aggregate function over a path, e.g. `sum(orders[status == "paid"].items.price)`.
@@ -78,6 +96,16 @@ sealed interface BuilderOperand {
         val function: String,
         val args: List<BuilderOperand>,
     ) : BuilderOperand
+
+    /**
+     * A part the Builder cannot edit, kept as its exact DSL text, e.g. a `joinByKey(...)` path or a filter
+     * with `and` inside it.
+     *
+     * Read-only: the generator writes [dsl] back unchanged and the selection never steps into it, so the
+     * rest of the rule stays editable without the Builder rewriting what it does not understand.
+     * [reason] names the construct for the inspector.
+     */
+    data class Raw(val dsl: String, val reason: String) : BuilderOperand
 }
 
 /**
@@ -115,6 +143,65 @@ val BuilderOperand.firstPath: List<BuilderPathStep>?
             else -> null
         }
     }
+
+/** True when a [BuilderOperand.Raw] sits anywhere inside this operand, filters included. */
+val BuilderOperand.containsRaw: Boolean
+    get() {
+        return when (this) {
+            is BuilderOperand.Raw -> true
+            is BuilderOperand.Call -> args.any { arg -> arg.containsRaw }
+            is BuilderOperand.Calc -> terms.any { term -> term.operand.containsRaw }
+            is BuilderOperand.FieldRef, is BuilderOperand.Aggregate -> pathOrNull.orEmpty().any { step ->
+                step.filters.any { filter ->
+                    filter.comparisons().values.any { comparison ->
+                        comparison.left.containsRaw || comparison.right.containsRaw
+                    }
+                }
+            }
+            is BuilderOperand.Literal, is BuilderOperand.ListLiteral -> false
+        }
+    }
+
+/** The kind of each of [BuilderOperand.ListLiteral.items], as [kindsAsRead] finds it. */
+val BuilderOperand.ListLiteral.itemKinds: List<LiteralKind?>
+    get() {
+        return kindsAsRead(items = items, read = readItems)
+    }
+
+/** The kind this literal is written with: its own, or the one its [BuilderOperand.Literal.valueType] gives it. */
+val BuilderOperand.Literal.writtenKind: LiteralKind?
+    get() {
+        return kind ?: OperandText.typedKind(text = text, type = valueType)
+    }
+
+/**
+ * [this] with [type] as the type its typed values are written by — the declared type of the field on
+ * the other side of a comparison or filter. Read values keep their kind; other operands are unchanged.
+ */
+fun BuilderOperand.typedAgainst(type: String?): BuilderOperand {
+    return when (this) {
+        is BuilderOperand.Literal -> copy(valueType = type)
+        is BuilderOperand.ListLiteral -> copy(itemType = type)
+        else -> this
+    }
+}
+
+/**
+ * The kind each of [items] was read with, or null for an item typed or edited in the Builder.
+ *
+ * Matched by text, not by position, so removing or adding an item keeps the kinds of the others: the
+ * n-th occurrence of a text takes the kind of the n-th read item with that text.
+ *
+ * shortcut: one text read with two kinds (`["100", 100]`) can swap kinds when an earlier duplicate is
+ * removed; track per-item identity in the list editors if such lists ever matter.
+ */
+fun kindsAsRead(items: List<String>, read: List<BuilderOperand.Literal>): List<LiteralKind?> {
+    val unmatched = read.toMutableList()
+    return items.map { item ->
+        val index = unmatched.indexOfFirst { literal -> literal.text == item }
+        if (index < 0) null else unmatched.removeAt(index).kind
+    }
+}
 
 /** Replaces the path of an operand that has one; returns the operand unchanged when it has none. */
 fun BuilderOperand.withPath(path: List<BuilderPathStep>): BuilderOperand {

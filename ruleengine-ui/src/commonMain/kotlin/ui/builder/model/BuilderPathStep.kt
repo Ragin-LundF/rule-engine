@@ -2,8 +2,9 @@ package ui.builder.model
 
 
 /**
- * One path segment plus whatever is applied to it — mirrors an engine `FieldSegmentAst` followed by
- * zero or more `FilterSegmentAst` / `SliceSegmentAst` / `SortSegmentAst`.
+ * One path segment plus whatever is applied to it — mirrors an engine `FieldSegmentAst` (or, with a blank
+ * [name], a leading `JoinSegmentAst` held as a [BuilderPathDecoration.Join]) followed by zero or more
+ * `FilterSegmentAst` / `SliceSegmentAst` / `SortSegmentAst`.
  *
  * Multiple filters on one step are joined with `and` in the generated DSL. A slice or a sort among
  * them takes effect where it sits, which is why [decorations] is ordered rather than split apart.
@@ -32,6 +33,15 @@ val BuilderPathStep.sort: BuilderPathDecoration.Sort?
 /** True when the step carries an `orEmpty(...)` around the path up to it. */
 val BuilderPathStep.orEmpty: Boolean
     get() = decorations.any { it is BuilderPathDecoration.OrEmpty }
+
+/** The `joinByKey(…)` this step reads instead of a member, or null for an ordinary step. */
+val BuilderPathStep.join: BuilderPathDecoration.Join?
+    get() = decorations.firstOrNull() as? BuilderPathDecoration.Join
+
+/** Replaces the step's join, which stays the first decoration; the rest keeps its place after it. */
+fun BuilderPathStep.withJoin(join: BuilderPathDecoration.Join): BuilderPathStep {
+    return copy(decorations = listOf(join) + decorations.filter { it !is BuilderPathDecoration.Join })
+}
 
 /**
  * Replaces the step's filters, leaving everything else where it sits relative to them.

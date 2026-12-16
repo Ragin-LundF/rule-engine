@@ -17,6 +17,7 @@ import ui.AppCloseController
 import ui.AppTheme
 import ui.Bg
 import ui.RuleEditor
+import ui.settings.InMemoryPreferencesFactory
 import ui.theme.ThemeController
 import java.io.File
 import javax.imageio.ImageIO
@@ -46,6 +47,8 @@ class DocScreenshotsTest {
         if (System.getProperty("docScreenshots").isNullOrBlank()) return
 
         outputDir.mkdirs()
+        // Earlier tests in this JVM may have stored an open Inspector or a dock height.
+        InMemoryPreferencesFactory.resetUserRoot()
 
         runDesktopComposeUiTest(width = WIDTH, height = HEIGHT) {
             setContent {
@@ -95,7 +98,7 @@ class DocScreenshotsTest {
     }
 
     /**
-     * The code view again, in the light palette, so the docs can show both.
+     * The builder and the code view again, in the light palette, so the docs can show both.
      *
      * [ThemeController] is set directly rather than by clicking the top bar's ☀ button, because that
      * button also persists the choice — a screenshot run would leave the developer's own editor in
@@ -103,10 +106,13 @@ class DocScreenshotsTest {
      */
     @OptIn(ExperimentalTestApi::class)
     private fun DesktopComposeUiTest.captureLightMode() {
-        onNodeWithContentDescription(label = "Code").performClick()
+        onNodeWithContentDescription(label = "Visual").performClick()
         waitForIdle()
         ThemeController.isDark = false
         try {
+            waitForIdle()
+            capture(name = "rule-builder-light")
+            onNodeWithContentDescription(label = "Code").performClick()
             waitForIdle()
             capture(name = "code-view-light")
         } finally {

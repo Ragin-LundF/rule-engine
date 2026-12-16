@@ -3,168 +3,287 @@ package ui.workbench.workspace
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import ruleengine.core.domain.dto.ConditionVerdict
 import ui.AccentGreen
+import ui.AccentGreenSoft
 import ui.AccentOrange
-import ui.AccentRed
-import ui.BgHover
+import ui.AccentOrangeSoft
+import ui.Bg
+import ui.PrimaryBlue
+import ui.TextOnPrimary
 import ui.TextPrimary
 import ui.TextSecondary
 import ui.builder.model.catalog.CatalogFieldInfo
+import ui.components.ButtonLabel
+import ui.components.Cap
+import ui.components.TinyButton
+import ui.components.WorkbenchButton
+import ui.components.icons.WorkbenchIcon
+import ui.components.icons.WorkbenchIcons
+import ui.tester.TestInputField
 import ui.tester.model.RuleMatchStatus
 import ui.tester.model.RuleResult
 import ui.tester.model.SimulationOutcome
-import ui.tester.model.TraceRow
+import ui.tester.model.TestInputState
+import ui.tester.model.displayLabel
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.ShellDimens
 import ui.workbench.model.workspace.ContextScope
+import ui.workbench.model.workspace.EarlierVariable
 
 /**
- * What the open rule did with the test record: which outcome lane ran, what it produced, and how each
- * condition answered.
+ * "Test record": the record, its run, and what the open rule did with it.
  *
- * Read from the last run rather than run on every keystroke, because a run is the engine's own answer —
- * the same one the Test mode reports — and a second, quicker evaluator here would be a second answer.
+ * The result is read from the last run rather than run on every keystroke, because a run is the engine's
+ * own answer — the same one the Test mode reports — and a second, quicker evaluator here would be a second
+ * answer. An edit of the entry clears it, so the box never describes rules that are no longer there.
  */
-@Suppress("FunctionNaming")
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
-internal fun RuleOutcomeSection(ruleId: String, outcome: SimulationOutcome) {
-    ContextTitle(text = if (ruleId.isBlank()) "Outcome" else "$ruleId gets")
-    when (outcome) {
-        SimulationOutcome.Idle -> ContextNote(text = "Run the record to see which outcome this rule produces.")
-        is SimulationOutcome.InvalidJson -> ContextNote(text = outcome.reason, colour = AccentRed)
-        is SimulationOutcome.ValidationFailed -> ContextNote(text = outcome.reason, colour = AccentRed)
-        is SimulationOutcome.Completed -> {
-            val result = outcome.ruleResults.firstOrNull { result -> result.ruleId == ruleId }
-            if (result == null) {
-                ContextNote(text = "The last run did not include this rule. Run again after selecting it.")
-            } else {
-                RuleResultView(result = result)
-            }
+internal fun TestRecordSection(
+    ruleId: String,
+    testInput: TestInputState,
+    onJsonChange: (String) -> Unit,
+    onRun: () -> Unit,
+    onLoadJson: () -> Unit,
+    onClose: () -> Unit,
+    runsWholeEntry: Boolean,
+    onViewTrace: () -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Test record",
+            style = WorkbenchType.h2,
+            color = TextPrimary,
+            modifier = Modifier
+                .weight(weight = 1f)
+                .semantics { heading() },
+        )
+        TinyButton(text = "Close Inspector", icon = WorkbenchIcons.Close, onClick = onClose)
+    }
+    TestInputField(state = testInput, onJsonChange = onJsonChange, height = ShellDimens.ASIDE_RECORD_HEIGHT)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TinyButton(text = "Load JSON…", onClick = onLoadJson)
+        RunButton(
+            // R6: the label says what runs — the buffer holds either the whole entry or one file of it.
+            text = when {
+                testInput.isRunning -> "Running…"
+                runsWholeEntry -> "Run entry"
+                else -> "Run file"
+            },
+            enabled = !testInput.isRunning && testInput.inputJson.isNotBlank(),
+            onClick = onRun,
+        )
+    }
+    val outcome = testInput.outcome
+    if (outcome is SimulationOutcome.Completed) {
+        // A scoped entry runs the rule once per member, so there may be several results for one id.
+        val results = outcome.ruleResults.filter { result -> result.ruleId == ruleId }
+        when (results.size) {
+            0 -> ContextNote(text = notReported(target = testInput.selectedRuleId))
+            1 -> ResultBox(result = results.single())
+            else -> MembersBox(ruleId = ruleId, results = results)
         }
     }
+    TinyButton(text = "View test & trace →", onClick = onViewTrace)
 }
 
+/** The primary "Run" with its play icon (C-01 primary). */
 @Suppress("FunctionNaming")
 @Composable
-private fun RuleResultView(result: RuleResult) {
-    val (lane, colour) = laneOf(status = result.status)
-    Text(
-        text = lane,
-        style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
-        color = colour,
-        modifier = Modifier
-            .clip(shape = RoundedCornerShape(percent = 50))
-            .background(color = colour.copy(alpha = 0.12f))
-            .padding(horizontal = 10.dp, vertical = 3.dp),
-    )
-    (result.assignments.map { line -> "set $line" } + result.actions).forEach { line ->
-        Text(
-            text = line,
-            style = MaterialTheme.typography.caption.copy(fontFamily = FontFamily.Monospace),
-            color = TextPrimary,
-        )
+private fun RunButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    WorkbenchButton(
+        onClick = onClick,
+        modifier = Modifier,
+        restColor = TextOnPrimary,
+        enabled = enabled,
+        primary = true,
+        // PrimaryBlue would vanish on the light theme's primary fill.
+        ringColor = TextOnPrimary,
+    ) { color ->
+        WorkbenchIcon(icon = WorkbenchIcons.Play, contentDescription = null, tint = color)
+        ButtonLabel(text = text, color = color)
     }
-    result.traceRows.forEach { row -> TraceLine(row = row) }
 }
 
-/** One condition's answer. `?` for a condition the record carried no data for — not a failure. */
+/** Why the open rule has no result: a Test-mode target filtered the run, or the rule was not in it. */
+private fun notReported(target: String): String {
+    if (target.isNotBlank()) {
+        return "The last run reported only $target, the test target set in Test."
+    }
+    return "The last run did not include this rule. Run again to include it."
+}
+
+/**
+ * `.result` in the tone of the branch that ran: bold "<status> · id" (with the member for a scoped entry of
+ * one member), then the outputs or "No output".
+ */
 @Suppress("FunctionNaming")
 @Composable
-private fun TraceLine(row: TraceRow) {
-    val (glyph, colour) = when (row.verdict) {
-        ConditionVerdict.TRUE -> "✓" to AccentGreen
-        ConditionVerdict.FALSE -> "✗" to AccentRed
-        ConditionVerdict.UNKNOWN -> "?" to AccentOrange
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(space = 6.dp)) {
-        Text(text = glyph, style = MaterialTheme.typography.caption, color = colour)
+private fun ResultBox(result: RuleResult) {
+    val outputs = result.assignments.map { line -> "set $line" } + result.actions
+    ResultFrame(
+        tone = toneOf(status = result.status),
+        headline = "${statusLabel(status = result.status)} · ${result.displayLabel}",
+    ) { color ->
         Text(
-            text = row.actual?.let { actual -> "${row.label} (= $actual)" } ?: row.label,
-            style = MaterialTheme.typography.caption.copy(fontFamily = FontFamily.Monospace),
-            color = TextSecondary,
+            text = outputs.joinToString(separator = " · ").ifEmpty { "No output" },
+            style = WorkbenchType.mono,
+            color = color,
         )
-    }
-}
-
-/** The lane a status ran, in the words the outcome lanes use. */
-private fun laneOf(status: RuleMatchStatus): Pair<String, Color> {
-    return when (status) {
-        RuleMatchStatus.MATCHED -> "When true" to AccentGreen
-        RuleMatchStatus.ELSE_MATCHED -> "When false" to AccentRed
-        RuleMatchStatus.NOT_EXISTS_MATCHED -> "When data is missing" to AccentOrange
-        RuleMatchStatus.NOT_EVALUATED -> "Not reached — an earlier rule stopped the run" to TextSecondary
-        RuleMatchStatus.PARTIAL, RuleMatchStatus.NO_MATCH -> "No outcome — the conditions did not hold" to
-            TextSecondary
     }
 }
 
 /**
- * What can be named at the selection: the record's fields and the variables earlier rules publish, or —
- * inside a list — the element's members.
+ * A scoped entry's answer: how many members ended in each status, never one member's answer as the rule's.
+ * The tone is a status's only when every member agrees; the outputs differ per member, so they are in Test.
  */
 @Suppress("FunctionNaming")
 @Composable
-internal fun ScopeSection(scope: ContextScope) {
-    ContextTitle(text = scope.title)
-    if (scope.fields.isEmpty() && scope.variables.isEmpty()) {
-        ContextNote(text = "Nothing declared here. Load a schema to see what a rule can name.")
-        return
+private fun MembersBox(ruleId: String, results: List<RuleResult>) {
+    val counts = results.groupingBy { result -> result.status }.eachCount()
+        .entries.sortedByDescending { entry -> entry.value }
+    val tone = counts.singleOrNull()?.let { only -> toneOf(status = only.key) } ?: (TextSecondary to Bg)
+    ResultFrame(tone = tone, headline = "$ruleId · ${results.size} members") { color ->
+        Text(
+            text = counts.joinToString(separator = " · ") { (status, count) ->
+                "${statusLabel(status = status)} for $count of ${results.size}"
+            },
+            style = WorkbenchType.input,
+            color = color,
+        )
+        Text(text = "Outputs per member are in Test & trace.", style = WorkbenchType.small, color = color)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(space = 2.dp)) {
-        scope.fields.forEach { field -> ScopeLine(field = field) }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun ResultFrame(
+    tone: Pair<Color, Color>,
+    headline: String,
+    content: @Composable ColumnScope.(Color) -> Unit,
+) {
+    val (text, background) = tone
+    Column(
+        modifier = Modifier
+            // `.result { margin-top: 10px }`, of which the section's gap already gives ROW_GAP.
+            .padding(top = CanvasDimens.RESULT_MARGIN_TOP - ControlDimens.ROW_GAP)
+            .fillMaxWidth()
+            .background(color = background, shape = RoundedCornerShape(size = CanvasDimens.RESULT_RADIUS))
+            .padding(all = CanvasDimens.RESULT_PADDING),
+    ) {
+        Text(text = headline, style = WorkbenchType.input.merge(other = WorkbenchType.strong), color = text)
+        content(text)
+    }
+}
+
+/** The prototype's tones by branch: `then` green, `else` gray, `not exists` amber, no output gray. */
+private fun toneOf(status: RuleMatchStatus): Pair<Color, Color> {
+    return when (status) {
+        RuleMatchStatus.MATCHED -> AccentGreen to AccentGreenSoft
+        RuleMatchStatus.NOT_EXISTS_MATCHED -> AccentOrange to AccentOrangeSoft
+        else -> TextSecondary to Bg
+    }
+}
+
+private fun statusLabel(status: RuleMatchStatus): String {
+    return when (status) {
+        RuleMatchStatus.MATCHED -> "Matched"
+        RuleMatchStatus.ELSE_MATCHED -> "Else"
+        RuleMatchStatus.NOT_EXISTS_MATCHED -> "Not exists"
+        RuleMatchStatus.PARTIAL -> "Partial"
+        RuleMatchStatus.NO_MATCH -> "No match"
+        RuleMatchStatus.NOT_EVALUATED -> "Not evaluated"
+    }
+}
+
+/**
+ * "In scope": what can be named at the selection — the variables earlier rules publish, each linked to the
+ * rule that publishes it, and the record's fields; or, inside a list, the element's members.
+ */
+@Suppress("FunctionNaming")
+@Composable
+internal fun ScopeSection(
+    scope: ContextScope,
+    onOpenSchema: () -> Unit,
+    onOpenProducer: (EarlierVariable) -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "In scope",
+            style = WorkbenchType.h3,
+            color = TextPrimary,
+            modifier = Modifier
+                .weight(weight = 1f)
+                .semantics { heading() },
+        )
+        TinyButton(text = "Schema →", onClick = onOpenSchema)
     }
     if (scope.variables.isNotEmpty()) {
-        Text(
-            text = "Published by earlier rules",
-            style = MaterialTheme.typography.caption,
-            color = TextSecondary,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(space = 2.dp)) {
-            scope.variables.forEach { field -> ScopeLine(field = field) }
+        Cap(text = "Earlier variables")
+        scope.variables.forEach { variable ->
+            ProducerLink(variable = variable, onClick = { onOpenProducer(variable) })
         }
     }
+    Cap(text = scope.title)
+    if (scope.fields.isEmpty()) {
+        ContextNote(text = "Nothing declared here. Load a schema to see what a rule can name.")
+    }
+    scope.fields.forEach { field -> FieldRow(field = field) }
     scope.note?.let { note -> ContextNote(text = note) }
 }
 
+/** A `TinyButton` link that ends in an ellipsis instead of being cut off in the narrow column. */
 @Suppress("FunctionNaming")
 @Composable
-private fun ScopeLine(field: CatalogFieldInfo) {
+private fun ProducerLink(variable: EarlierVariable, onClick: () -> Unit) {
+    WorkbenchButton(
+        onClick = onClick,
+        modifier = Modifier,
+        restColor = PrimaryBlue,
+        bordered = false,
+        paddingH = ControlDimens.LINK_PADDING_H,
+        paddingV = ControlDimens.LINK_PADDING_V,
+    ) { color ->
+        ButtonLabel(
+            text = "${variable.name} ← ${variable.producerRuleId}",
+            color = color,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(weight = 1f, fill = false),
+        )
+    }
+}
+
+/** A record field: its name as a `token`, its type `small` at the end. */
+@Suppress("FunctionNaming")
+@Composable
+private fun FieldRow(field: CatalogFieldInfo) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
     ) {
         Text(
-            text = typeGlyph(type = field.type),
-            style = MaterialTheme.typography.caption.copy(fontFamily = FontFamily.Monospace),
-            color = TextSecondary,
-            textAlign = TextAlign.Center,
-            softWrap = false,
-            modifier = Modifier
-                .width(width = GLYPH_WIDTH)
-                .clip(shape = RoundedCornerShape(size = 4.dp))
-                .background(color = BgHover),
-        )
-        Text(
             text = field.id,
-            style = MaterialTheme.typography.caption.copy(fontFamily = FontFamily.Monospace),
+            style = WorkbenchType.token,
             color = TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -172,7 +291,7 @@ private fun ScopeLine(field: CatalogFieldInfo) {
         )
         Text(
             text = field.type,
-            style = MaterialTheme.typography.caption,
+            style = WorkbenchType.small,
             color = TextSecondary,
             maxLines = 1,
             softWrap = false,
@@ -180,35 +299,8 @@ private fun ScopeLine(field: CatalogFieldInfo) {
     }
 }
 
-/** A two-character type marker, so a column of names can be scanned by kind. */
-private fun typeGlyph(type: String): String {
-    return when (type.lowercase()) {
-        "text", "string" -> "Aa"
-        "integer" -> "1"
-        "decimal", "number" -> "1.5"
-        "boolean" -> "y/n"
-        "date", "date_time" -> "D"
-        "collection", "string_set" -> "[ ]"
-        "object" -> "{ }"
-        else -> "·"
-    }
-}
-
-/** The keys the workspace answers to. Short, because there are few. */
 @Suppress("FunctionNaming")
 @Composable
-internal fun KeysSection() {
-    ContextTitle(text = "Keys")
-    ContextNote(
-        text = "Esc goes up one level. Click any part of a condition to edit it under the row; the bar " +
-            "above the rule always shows where you are, and every part of it can be clicked.",
-    )
+private fun ContextNote(text: String) {
+    Text(text = text, style = WorkbenchType.small, color = TextSecondary)
 }
-
-@Suppress("FunctionNaming")
-@Composable
-internal fun ContextNote(text: String, colour: Color = TextSecondary) {
-    Text(text = text, style = MaterialTheme.typography.caption, color = colour)
-}
-
-private val GLYPH_WIDTH = 30.dp

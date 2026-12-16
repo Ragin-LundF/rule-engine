@@ -14,7 +14,7 @@ class DotNotationTest {
         val fieldId = FieldId(value = "user.profile.age")
         val fieldDef = FieldDefinition(id = fieldId, type = FieldType.INTEGER)
         val schema = FieldSchema(name = "test", fields = mapOf(fieldId to fieldDef))
-        val asts = Parser(input = "rule \"test\" { when user.profile.age equals 25 then label \"x\" }").parseRules()
+        val asts = Parser(input = """rule "test" { when user.profile.age equals 25 then label "x" }""").parseRules()
         val result = Validator.validate(asts = asts, schema = schema)
         assertTrue(
             actual = result.isValid,
