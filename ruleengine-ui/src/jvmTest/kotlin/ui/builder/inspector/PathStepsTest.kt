@@ -32,8 +32,14 @@ class PathStepsTest {
 
     @Test
     fun `member, sort, keep and order selects are named`() = runDesktopComposeUiTest {
-        val rule = "rule \"r\" {\n  when\n    count(take(sortBy(parcels[damaged == true], \"weight\", desc), 3)) > 0" +
-            "\n  then\n    flag \"hit\"\n}"
+        val rule = """
+            rule "r" {
+              when
+                count(take(sortBy(parcels[damaged == true], "weight", desc), 3)) > 0
+              then
+                flag "hit"
+            }
+        """.trimIndent()
         val state = BuilderEditorState.fromBuilderRule(
             rule = RuleAstToBuilderMapper.map(rule = Parser(input = rule).parseRules().single()),
         )

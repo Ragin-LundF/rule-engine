@@ -64,7 +64,12 @@ class RuleTableFlowTest {
 
     @Test
     fun `an unsupported rule shows its id, its reason and its text`() {
-        val text = "rule \"odd\" {\n  when\n    something new\n}"
+        val text = """
+            rule "odd" {
+              when
+                something new
+            }
+        """.trimIndent()
         val unsupported = BuilderRule.Unsupported(
             id = "odd",
             reason = "uses syntax the Builder does not know",

@@ -586,7 +586,7 @@ class RedesignScreenshotsTest {
 
         /** A filter of the complex rule; the same with a nested list inside (a code-only part), and with `and`. */
         const val PLAIN_FILTER = "existingLoans[inArrears == false]"
-        const val CODE_ONLY_FILTER = "existingLoans[lender in [[\"a\"], \"b\"]]"
+        const val CODE_ONLY_FILTER = """existingLoans[lender in [["a"], "b"]]"""
         const val CODE_ONLY_LABEL = "code only: Uses a nested list inside a filter, which the Builder cannot edit yet."
         const val COMPOUND_PREDICATE = "inArrears == false and (remainingBalance > 0 or not lender == \"quickcash\")"
         const val COMPOUND_FILTER = "existingLoans[$COMPOUND_PREDICATE]"
@@ -617,7 +617,7 @@ class RedesignScreenshotsTest {
         /** The share of months in which refunds outran sales, over one join used twice. */
         const val JOIN = "joinByKey(\"month\", sold: salesByMonth.amount, refunded: refundsByMonth.amount)"
         const val JOIN_RATIO =
-            "count($JOIN[month != \"m1\" and refunded > sold]) <= count($JOIN[month != \"m1\"]) * 0.5"
+            """count($JOIN[month != "m1" and refunded > sold]) <= count($JOIN[month != "m1"]) * 0.5"""
 
         /** [KEYED_RATIO] with a refunds filter that leaves out two years of months one by one. */
         val LONG_PATH_RATIO = "abs(sum(payments.amount)) / sum(sumByKey(\"month\", salesByMonth.amount, " +

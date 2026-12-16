@@ -34,8 +34,16 @@ class RuleTreeLeafOpenFlowTest {
         }
         Files.writeString(
             root.resolve("manifest.yaml"),
-            "name: t\nentries:\n  - id: t\n    schema: schema.yaml\n    actions: actions.yaml\n    rules:\n" +
-                "      - rules/a.rule\n",
+            """
+                name: t
+                entries:
+                  - id: t
+                    schema: schema.yaml
+                    actions: actions.yaml
+                    rules:
+                      - rules/a.rule
+
+            """.trimIndent(),
         )
         Files.writeString(root.resolve("rules/a.rule"), RULES)
     }

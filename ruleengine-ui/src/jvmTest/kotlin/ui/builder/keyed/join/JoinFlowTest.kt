@@ -285,9 +285,16 @@ class JoinFlowTest {
         const val RULE_ID = "web-months"
         const val JOIN =
             """joinByKey("monthKey", online: ledger.sales.web.byMonth.net, counter: ledger.sales.store.byMonth.net)"""
-        const val MANIFEST = "name: months\nentries:\n  - id: months\n" +
-            "    schema: schema.yaml\n    actions: actions.yaml\n" +
-            "    rules:\n      - rules/months.rule\n"
+        const val MANIFEST = """
+            name: months
+            entries:
+              - id: months
+                schema: schema.yaml
+                actions: actions.yaml
+                rules:
+                  - rules/months.rule
+
+        """.trimIndent()
         const val CLOSED = "monthKey in ledger.closedMonths"
         const val ROW = "count($JOIN[$CLOSED and online > counter]) <= count($JOIN[$CLOSED]) * 0.5"
         const val SET_JOIN =

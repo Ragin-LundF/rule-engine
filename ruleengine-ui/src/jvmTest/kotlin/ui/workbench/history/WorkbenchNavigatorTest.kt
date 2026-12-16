@@ -365,8 +365,24 @@ class WorkbenchNavigatorTest {
         const val C_RULE = "auto-approve"
         val DROPDOWN = Role.DropdownList
         const val SKIPPED = "Skipped 1 place that no longer exists"
-        const val TWINS = "rule \"r\" {\n  when\n    gross > 100\n    and gross > 100\n  then\n    mark \"a\"\n}"
+        const val TWINS = """
+            rule "r" {
+              when
+                gross > 100
+                and gross > 100
+              then
+                mark "a"
+            }
+        """.trimIndent()
         const val GROUPED =
-            "rule \"r\" {\n  when\n    a == 1\n    and (b == 2 or c == 3)\n  then\n    mark \"a\"\n}"
+            """
+                rule "r" {
+                  when
+                    a == 1
+                    and (b == 2 or c == 3)
+                  then
+                    mark "a"
+                }
+            """.trimIndent()
     }
 }

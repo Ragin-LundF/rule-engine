@@ -31,7 +31,7 @@ class BuilderDescriptionRoundTripTest {
     }
 
     private fun ruleWith(description: String?): String {
-        val clause = if (description == null) "" else "  description \"$description\"\n"
+        val clause = if (description == null) "" else """  description "$description"""" + "\n"
         return """
             |rule "r" {
             |$clause  when
@@ -65,7 +65,7 @@ class BuilderDescriptionRoundTripTest {
     @Test
     fun `a description containing quotes survives the round trip`() {
         // Unescaped, the inner quote would close the literal early and corrupt every rule after it.
-        val generated = roundTrip(dsl = ruleWith(description = "Matches a purpose of \\\"rent\\\"."))
+        val generated = roundTrip(dsl = ruleWith(description = """Matches a purpose of \"rent\"."""))
 
         assertEquals(
             expected = "Matches a purpose of \"rent\".",

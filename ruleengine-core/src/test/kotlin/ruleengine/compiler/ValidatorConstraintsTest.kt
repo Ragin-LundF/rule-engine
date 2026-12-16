@@ -56,7 +56,12 @@ class ValidatorConstraintsTest {
     fun `a number with two dots is a parse error in a condition and in a between bound`() {
         listOf("amount gt 1.2.3", "amount between 1.2.3 5").forEach { condition ->
             val error = assertFailsWith<ParseException> {
-                Parser(input = "rule \"bad\" {\n  when $condition\n  then label \"x\"\n}").parseRules()
+                Parser(input = """
+                    rule "bad" {
+                      when $condition
+                      then label "x"
+                    }
+                """.trimIndent()).parseRules()
             }
             assertEquals(expected = 2, actual = error.line, message = condition)
         }

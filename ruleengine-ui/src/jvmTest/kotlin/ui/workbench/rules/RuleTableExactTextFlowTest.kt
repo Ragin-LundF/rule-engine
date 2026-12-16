@@ -58,7 +58,7 @@ class RuleTableExactTextFlowTest {
                 "     and itemCount > 3",
                 ")",
                 " or channel equals \"web\"",
-                "note equals \"say \\\"hi\\\" \\\\ now\"",
+                """note equals "say \"hi\" \\ now"""",
             ).forEach { line -> onAllNodesWithText(text = line)[0].assertExists() }
             onAllNodesWithText(text = "NOT channel equals \"kiosk\"").assertCountEquals(expectedSize = 0)
 
@@ -115,7 +115,11 @@ class RuleTableExactTextFlowTest {
     @Test
     fun `a file that does not parse stays in the table with its reason and leads to Code`() {
         Files.writeString(root.resolve("manifest.yaml"), manifest(files = listOf("a", "b", "c")))
-        Files.writeString(root.resolve("rules/c.rule"), "rule \"broken\" {\n  when\n")
+        Files.writeString(root.resolve("rules/c.rule"), """
+            rule "broken" {
+              when
+
+        """.trimIndent())
         runTable {
             scrollTableTo(text = "t-second")
             onAllNodesWithContentDescription(label = "Open rule t-second").assertCountEquals(expectedSize = 1)
@@ -145,7 +149,15 @@ class RuleTableExactTextFlowTest {
     }
 
     private fun manifest(files: List<String>): String {
-        return "name: t\nentries:\n  - id: t\n    schema: schema.yaml\n    actions: actions.yaml\n    rules:\n" +
+        return """
+            name: t
+            entries:
+              - id: t
+                schema: schema.yaml
+                actions: actions.yaml
+                rules:
+
+        """.trimIndent() +
             files.joinToString(separator = "") { "      - rules/$it.rule\n" }
     }
 

@@ -65,7 +65,13 @@ class SourceEditsTest {
     }
 
     private companion object {
-        const val RULE = "rule \"r\" {\n  when\n    min(sumByKey(\"week\", a.buckets.value, b.buckets.value, " +
-            "c.buckets.value)) > 0\n  then\n    flag \"hit\"\n}"
+        const val RULE = """
+            rule "r" {
+              when
+                min(sumByKey("week", a.buckets.value, b.buckets.value, c.buckets.value)) > 0
+              then
+                flag "hit"
+            }
+        """.trimIndent()
     }
 }

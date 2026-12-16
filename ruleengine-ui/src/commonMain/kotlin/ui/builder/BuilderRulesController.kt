@@ -213,7 +213,7 @@ internal class BuilderRulesController(
         selectedId.value = newId
         pendingId.value = newId
 
-        val skeleton = "\nrule \"$newId\" {\n  when\n  then\n}"
+        val skeleton = listOf("", """rule "$newId" {""", "  when", "  then", "}").joinToString(separator = "\n")
         val current = ruleText()
         onRuleTextChange(if (current.isBlank()) skeleton.trimStart() else current + skeleton)
         markSynced(ruleId = newId)

@@ -75,5 +75,12 @@ fun Text(
             textAlign = textAlign ?: TextAlign.Unspecified,
         )
     )
-    BasicText(text = text, modifier = modifier, style = merged, overflow = overflow, softWrap = softWrap, maxLines = maxLines)
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = merged,
+        overflow = overflow,
+        softWrap = softWrap,
+        maxLines = maxLines,
+    )
 }

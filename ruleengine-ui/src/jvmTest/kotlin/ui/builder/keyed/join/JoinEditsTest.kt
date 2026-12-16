@@ -286,7 +286,14 @@ class JoinEditsTest {
     }
 
     private fun wrap(condition: String): String {
-        return "rule \"r\" {\n  when\n    $condition\n  then\n    flag \"hit\"\n}"
+        return """
+            rule "r" {
+              when
+                $condition
+              then
+                flag "hit"
+            }
+        """.trimIndent()
     }
 
     private companion object {

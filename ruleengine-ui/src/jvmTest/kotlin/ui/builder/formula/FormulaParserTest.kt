@@ -63,7 +63,7 @@ class FormulaParserTest {
             "purpose contains \"rent\" ignoreCase",
             "iban startsWith \"DE\"",
             "amount between 10 20",
-            "status in [\"paid\", \"sent\"]",
+            """status in ["paid", "sent"]""",
             "count(invoices) > 2",
             "sum(invoices.amount) >= 500",
             "avg(orders.total) < 99.5",

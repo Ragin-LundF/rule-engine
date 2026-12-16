@@ -33,7 +33,13 @@ class ManifestLinkingTest : BasePlatformTestCase() {
 
     fun testRuleListedByTwoManifestsWaitsForAChoice() {
         val rule = RuleProjectFiles.create(fixture = myFixture)
-        val otherManifest = "entries:\n  - id: other\n    rules:\n      - vip.rule\n"
+        val otherManifest = """
+            entries:
+              - id: other
+                rules:
+                  - vip.rule
+
+        """.trimIndent()
         val second = myFixture.addFileToProject("project/rules/other-manifest.yaml", otherManifest).virtualFile
 
         assertEquals(2, ManifestDetector.manifestsListing(project = project, rule = rule).size)
@@ -45,7 +51,13 @@ class ManifestLinkingTest : BasePlatformTestCase() {
     }
 
     fun testSchemaThatDoesNotLoadIsReported() {
-        val brokenSchema = "schema: broken\nfields:\n  score:\n    type: nonsense\n"
+        val brokenSchema = """
+            schema: broken
+            fields:
+              score:
+                type: nonsense
+
+        """.trimIndent()
         val rule = RuleProjectFiles.create(fixture = myFixture, schemaText = brokenSchema)
 
         val sources = sourcesOf(rule = rule)!!

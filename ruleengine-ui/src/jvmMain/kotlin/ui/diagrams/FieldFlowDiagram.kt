@@ -93,8 +93,8 @@ internal fun FieldFlowDiagram(
         )
         if (!entryWide) {
             DiagramNote(
-                text = "Scoped to the open file. A field marked \"not read here\" may still be read " +
-                    "by another file in this entry — pick \"All files\" in the ☰ menu to find dead fields.",
+                text = """Scoped to the open file. A field marked "not read here" may still be read """ +
+                    """by another file in this entry — pick "All files" in the ☰ menu to find dead fields.""",
                 color = LabelOp,
             )
         }

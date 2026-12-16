@@ -81,7 +81,7 @@ class TypedValueQuotingTest {
             confirm = "Add value",
         )
 
-        assertEquals(expected = "purpose in [100, \"a\", \"200\"]", actual = whenOf(dsl = dsl))
+        assertEquals(expected = """purpose in [100, "a", "200"]""", actual = whenOf(dsl = dsl))
     }
 
     // ── comparison and filter ─────────────────────────────────────────────────
@@ -202,7 +202,14 @@ class TypedValueQuotingTest {
     }
 
     private fun ruleWith(condition: String, action: String = "label \"x\""): String {
-        return "rule \"r\" {\n  when\n    $condition\n  then\n    $action\n}"
+        return """
+            rule "r" {
+              when
+                $condition
+              then
+                $action
+            }
+        """.trimIndent()
     }
 
     private fun conditionId(state: BuilderEditorState): String {

@@ -111,17 +111,36 @@ class ProjectWorkspaceLinkTest {
         Files.writeString(project.resolve(SCHEMA_FILE), schemaText(name = "own"))
         Files.writeString(
             project.resolve("rules/main.rule"),
-            "rule \"main-rule\" {\n  when purpose equals \"rent\"\n  then label \"rent\"\n}\n",
+            """
+                rule "main-rule" {
+                  when purpose equals "rent"
+                  then label "rent"
+                }
+
+            """.trimIndent(),
         )
         Files.writeString(
             project.resolve("manifest.yaml"),
-            "entries:\n  - id: default\n    schema: $SCHEMA_FILE\n    rules:\n      - rules/main.rule\n",
+            """
+                entries:
+                  - id: default
+                    schema: $SCHEMA_FILE
+                    rules:
+                      - rules/main.rule
+
+            """.trimIndent(),
         )
         return project
     }
 
     private fun schemaText(name: String): String {
-        return "schema: $name\nfields:\n  purpose:\n    type: text\n"
+        return """
+            schema: $name
+            fields:
+              purpose:
+                type: text
+
+        """.trimIndent()
     }
 
     private companion object {

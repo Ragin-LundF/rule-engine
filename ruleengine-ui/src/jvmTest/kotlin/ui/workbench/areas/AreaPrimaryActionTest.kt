@@ -312,10 +312,21 @@ class AreaPrimaryActionTest {
         val root = Files.createTempDirectory("area-primary")
         tempRoots.add(element = root)
         Files.createDirectories(root.resolve("rules"))
-        Files.writeString(root.resolve("rules/main.rule"), "rule \"main\" {\n  when a equals \"b\"\n  then c \"d\"\n}")
+        Files.writeString(root.resolve("rules/main.rule"), """
+            rule "main" {
+              when a equals "b"
+              then c "d"
+            }
+        """.trimIndent())
         Files.writeString(
             root.resolve("manifest.yaml"),
-            "entries:\n  - id: default\n    rules:\n      - rules/main.rule\n",
+            """
+                entries:
+                  - id: default
+                    rules:
+                      - rules/main.rule
+
+            """.trimIndent(),
         )
         return root
     }

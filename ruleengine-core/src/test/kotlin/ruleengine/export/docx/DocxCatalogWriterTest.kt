@@ -170,10 +170,10 @@ class DocxCatalogWriterTest {
     @Test
     fun `every index link points at a bookmark that exists`() {
         val document = document(catalog = warehouseCatalog())
-        val anchors = Regex(pattern = "w:anchor=\"([^\"]+)\"").findAll(input = document)
+        val anchors = Regex(pattern = """w:anchor="([^"]+)"""").findAll(input = document)
             .map { match -> match.groupValues[1] }
             .toSet()
-        val bookmarks = Regex(pattern = "w:bookmarkStart [^>]*w:name=\"([^\"]+)\"").findAll(input = document)
+        val bookmarks = Regex(pattern = """w:bookmarkStart [^>]*w:name="([^"]+)"""").findAll(input = document)
             .map { match -> match.groupValues[1] }
             .toSet()
 
@@ -253,8 +253,15 @@ class DocxCatalogWriterTest {
                 ParsedRuleFile(
                     relativePath = "r.rule",
                     rules = Parser(
-                        input = "rule \"r\" {\n  description \"ab\"\n  when\n    amount >= 1\n" +
-                            "  then\n    label \"a\"\n}"
+                        input = """
+                            rule "r" {
+                              description "a${"\u0007"}b"
+                              when
+                                amount >= 1
+                              then
+                                label "a"
+                            }
+                        """.trimIndent()
                     ).parseRules(),
                 )
             ),

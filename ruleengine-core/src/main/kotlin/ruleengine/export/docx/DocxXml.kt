@@ -17,8 +17,8 @@ internal object DocxXml {
     }
 
     fun bullet(text: String, depth: Int, code: Boolean = false): String {
-        val properties = "<w:pPr><w:pStyle w:val=\"ConditionBullet\"/>" +
-            "<w:numPr><w:ilvl w:val=\"$depth\"/><w:numId w:val=\"${DocxParts.BULLET_NUM_ID}\"/></w:numPr>" +
+        val properties = """<w:pPr><w:pStyle w:val="ConditionBullet"/>""" +
+            """<w:numPr><w:ilvl w:val="$depth"/><w:numId w:val="${DocxParts.BULLET_NUM_ID}"/></w:numPr>""" +
             "</w:pPr>"
 
         return "<w:p>$properties${runs(text = text, style = if (code) "CodeText" else null)}</w:p>"
@@ -27,8 +27,8 @@ internal object DocxXml {
     fun bookmarkedHeading(id: Int, name: String, text: String): String {
         // The bookmark wraps the heading text rather than sitting before the paragraph, so following
         // the link scrolls the heading itself into view instead of the blank line above it.
-        return "<w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr>" +
-            "<w:bookmarkStart w:id=\"$id\" w:name=\"$name\"/>" +
+        return """<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>""" +
+            """<w:bookmarkStart w:id="$id" w:name="$name"/>""" +
             runs(text = text) +
             "<w:bookmarkEnd w:id=\"$id\"/>" +
             "</w:p>"
@@ -93,8 +93,8 @@ internal object DocxXml {
 
         // `tblHeader` repeats the header row on every page the table spills onto — a thirteen-row
         // index survives a page break, and without it the columns lose their names halfway down.
-        val properties = "<w:tblPr><w:tblW w:w=\"5000\" w:type=\"pct\"/>${DocxParts.tableBorders()}" +
-            "<w:tblLayout w:type=\"fixed\"/></w:tblPr>"
+        val properties = """<w:tblPr><w:tblW w:w="5000" w:type="pct"/>${DocxParts.tableBorders()}""" +
+            """<w:tblLayout w:type="fixed"/></w:tblPr>"""
 
         // A paragraph after the table: Word treats two adjacent tables, or a table at the very end of
         // the body, as malformed and offers to repair the file.
@@ -104,7 +104,7 @@ internal object DocxXml {
 
     fun tableCell(content: String, width: Int, shaded: Boolean): String {
         val shading = if (shaded) DocxParts.headerCellShading() else ""
-        val properties = "<w:tcPr><w:tcW w:w=\"${width * 50}\" w:type=\"pct\"/>$shading</w:tcPr>"
+        val properties = """<w:tcPr><w:tcW w:w="${width * 50}" w:type="pct"/>$shading</w:tcPr>"""
 
         return "<w:tc>$properties$content</w:tc>"
     }

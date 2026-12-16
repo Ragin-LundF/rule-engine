@@ -70,7 +70,14 @@ class DockHighlightTest {
         assertTrue(actual = empty.spanStyles.isEmpty())
     }
 
-    private val file = "rule a {\n  when\n    x > 1\n      and y\n  then\n}"
+    private val file = """
+        rule a {
+          when
+            x > 1
+              and y
+          then
+        }
+    """.trimIndent()
     private val starts = lineStartsOf(text = file)
 
     @Test

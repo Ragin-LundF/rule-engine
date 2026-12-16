@@ -72,8 +72,8 @@ class RenameRuleDialogTest {
     fun `an id that would break the rule text is refused with a reason`() {
         val refusals = mapOf(
             "" to "Enter a rule ID.",
-            "has\"quote" to "A rule ID cannot contain \", \\ or line breaks.",
-            "back\\slash" to "A rule ID cannot contain \", \\ or line breaks.",
+            """has"quote""" to """A rule ID cannot contain ", \ or line breaks.""",
+            """back\slash""" to """A rule ID cannot contain ", \ or line breaks.""",
             "bell\u0007char" to "A rule ID cannot contain \", \\ or line breaks.",
             "second" to "Another rule already uses this ID.",
         )
@@ -92,7 +92,7 @@ class RenameRuleDialogTest {
 
     @Test
     fun `a description with quotes and backslashes is escaped and reads back as typed`() {
-        val typed = "pays \"twice\" via C:\\path\\"
+        val typed = """pays "twice" via C:\path\"""
         runHeading(text = TWO_RULES) { buffer ->
             openDialog()
             typeInto(label = RULE_ID_LABEL, text = "with-description")

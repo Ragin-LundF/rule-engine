@@ -13,21 +13,37 @@ class RuleSchemaProviderTest : BasePlatformTestCase() {
     fun testUnknownFieldTypeAndNormalizerAreFlagged() {
         myFixture.configureByText(
             "schema.yaml",
-            "schema: s\nfields:\n  score:\n    type: <warning>integr</warning>\n" +
-                "    normalizers: [<warning>trimm</warning>]\n",
+            """
+                schema: s
+                fields:
+                  score:
+                    type: <warning>integr</warning>
+                    normalizers: [<warning>trimm</warning>]
+
+            """.trimIndent(),
         )
 
         myFixture.checkHighlighting()
     }
 
     fun testUnknownManifestKeyIsFlagged() {
-        myFixture.configureByText("manifest.yaml", "entries:\n  - id: a\n    <warning>rule</warning>: [x.rule]\n")
+        myFixture.configureByText("manifest.yaml", """
+            entries:
+              - id: a
+                <warning>rule</warning>: [x.rule]
+
+        """.trimIndent())
 
         myFixture.checkHighlighting()
     }
 
     fun testFieldTypeIsCompleted() {
-        myFixture.configureByText("schema.yaml", "fields:\n  score:\n    type: dec<caret>\n")
+        myFixture.configureByText("schema.yaml", """
+            fields:
+              score:
+                type: dec<caret>
+
+        """.trimIndent())
 
         val offered = myFixture.completeBasic().map { element -> element.lookupString }
 
@@ -35,7 +51,12 @@ class RuleSchemaProviderTest : BasePlatformTestCase() {
     }
 
     fun testActionArgTypesAreValid() {
-        myFixture.configureByText("actions.yaml", "actions:\n  label:\n    argTypes: [variable_list]\n")
+        myFixture.configureByText("actions.yaml", """
+            actions:
+              label:
+                argTypes: [variable_list]
+
+        """.trimIndent())
 
         myFixture.checkHighlighting()
     }

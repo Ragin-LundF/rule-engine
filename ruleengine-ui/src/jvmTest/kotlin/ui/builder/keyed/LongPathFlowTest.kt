@@ -99,9 +99,16 @@ class LongPathFlowTest {
 
     private companion object {
         const val RULE_ID = "long-months"
-        const val MANIFEST = "name: long\nentries:\n  - id: long\n" +
-            "    schema: schema.yaml\n    actions: actions.yaml\n" +
-            "    rules:\n      - rules/long.rule\n"
+        const val MANIFEST = """
+            name: long
+            entries:
+              - id: long
+                schema: schema.yaml
+                actions: actions.yaml
+                rules:
+                  - rules/long.rule
+
+        """.trimIndent()
         const val WEB = "ledger.sales.web.byMonth[monthKey in ledger.closedMonths].net"
         const val STORE = "ledger.sales.store.byMonth[monthKey in ledger.closedMonths].net"
         val LONG_SOURCE = "ledger.sales.phone.byMonth[" +

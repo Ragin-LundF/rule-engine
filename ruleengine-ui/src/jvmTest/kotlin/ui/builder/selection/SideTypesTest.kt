@@ -95,7 +95,14 @@ class SideTypesTest {
     // ── helpers ───────────────────────────────────────────────────────────────
 
     private fun stateOf(condition: String): BuilderEditorState {
-        val dsl = "rule \"r\" {\n  when\n    $condition\n  then\n    label \"x\"\n}"
+        val dsl = """
+            rule "r" {
+              when
+                $condition
+              then
+                label "x"
+            }
+        """.trimIndent()
         return BuilderEditorState.fromBuilderRule(
             rule = RuleAstToBuilderMapper.map(rule = Parser(input = dsl).parseRules().single()),
         )

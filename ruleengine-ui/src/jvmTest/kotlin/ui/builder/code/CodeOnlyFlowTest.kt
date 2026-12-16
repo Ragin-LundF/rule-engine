@@ -254,7 +254,7 @@ class CodeOnlyFlowTest {
         const val ORIGINAL_FILTER = "existingLoans[inArrears == true]"
         const val AND_FILTER = "existingLoans[inArrears == false and remainingBalance > 0]"
         const val REASON = "Uses a nested list inside a filter"
-        const val CODE_ONLY_FILTER = "existingLoans[lender in [[\"a\"], \"b\"]]"
+        const val CODE_ONLY_FILTER = """existingLoans[lender in [["a"], "b"]]"""
         const val CHECK_DEBOUNCE_MS = 1_000L
         val TEXT = Regex(pattern = """Text = '\[(.*)]'""")
     }

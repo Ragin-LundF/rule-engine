@@ -235,7 +235,7 @@ class FieldUsageTest {
             ).associateBy { definition -> definition.id },
         )
         val rule = inlineRule(
-            condition = "tier == \"gold\" and shipment.customer.tier == \"gold\" and line == \"x\" " +
+            condition = """tier == "gold" and shipment.customer.tier == "gold" and line == "x" """ +
                 "and sum(parcels.kg) > 1 and route.legs > 2 and undeclared.thing == 1",
         )
 

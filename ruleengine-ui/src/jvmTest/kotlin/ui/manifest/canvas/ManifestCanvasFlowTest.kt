@@ -37,16 +37,41 @@ class ManifestCanvasFlowTest {
         }
         Files.writeString(
             root.resolve("manifest.yaml"),
-            "name: t\nentries:\n  - id: t\n    schema: schema.yaml\n    actions: actions.yaml\n    rules:\n" +
-                "      - $PUBLISHER\n      - $READER\n",
+            """
+                name: t
+                entries:
+                  - id: t
+                    schema: schema.yaml
+                    actions: actions.yaml
+                    rules:
+                      - $PUBLISHER
+                      - $READER
+
+            """.trimIndent(),
         )
         Files.writeString(
             root.resolve(PUBLISHER),
-            "rule \"publish\" {\n  when\n    gross > 1\n  then\n    set total = gross\n}\n",
+            """
+                rule "publish" {
+                  when
+                    gross > 1
+                  then
+                    set total = gross
+                }
+
+            """.trimIndent(),
         )
         Files.writeString(
             root.resolve(READER),
-            "rule \"read\" {\n  when\n    \$total > 5\n  then\n    mark \"a\"\n}\n",
+            $$"""
+                rule "read" {
+                  when
+                    $total > 5
+                  then
+                    mark "a"
+                }
+
+            """.trimIndent(),
         )
     }
 

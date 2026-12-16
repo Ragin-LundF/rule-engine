@@ -171,14 +171,27 @@ class ProjectWorkspaceTest {
     @Test
     fun `a cancelled save forgets the overwrite it was given`() {
         val parent = Files.createTempDirectory("workspace-approvals")
-        val schema = "schema: sample\nfields:\n  purpose:\n    type: text\n"
+        val schema = """
+            schema: sample
+            fields:
+              purpose:
+                type: text
+
+        """.trimIndent()
         Files.writeString(Files.createDirectories(parent.resolve("shared")).resolve("schema.yaml"), schema)
         val project = Files.createDirectories(parent.resolve("project"))
         Files.createDirectories(project.resolve("rules"))
         Files.writeString(project.resolve("rules/main.rule"), ruleText(ruleId = "opened-rule"))
         Files.writeString(
             project.resolve("manifest.yaml"),
-            "entries:\n  - id: default\n    schema: ../shared/schema.yaml\n    rules:\n      - rules/main.rule\n",
+            """
+                entries:
+                  - id: default
+                    schema: ../shared/schema.yaml
+                    rules:
+                      - rules/main.rule
+
+            """.trimIndent(),
         )
         val state = RuleEditorState(scope = CoroutineScope(context = EmptyCoroutineContext))
         val workspace = ProjectWorkspace(state = state, chooseManifestToOpen = { project.resolve("manifest.yaml") })

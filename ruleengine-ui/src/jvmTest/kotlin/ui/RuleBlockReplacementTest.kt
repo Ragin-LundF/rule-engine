@@ -24,7 +24,15 @@ class RuleBlockReplacementTest {
 
     @Test
     fun `replaces a rule with a comment between its header and the opening brace and keeps it above`() {
-        val original = "rule \"a\" # note\n{\n  when\n    amount >= 5\n  then\n    flag \"hit\"\n}"
+        val original = """
+            rule "a" # note
+            {
+              when
+                amount >= 5
+              then
+                flag "hit"
+            }
+        """.trimIndent()
         val replacement = ruleText(id = "a", condition = """amount >= 10""")
 
         val result = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
@@ -45,7 +53,8 @@ class RuleBlockReplacementTest {
             }
         """.trimIndent()
         val replacement = ruleText(id = "a", condition = """amount >= 10""")
-        val expected = "# file note\n# why the threshold is 5\n# inline note\n$replacement"
+        val expected = listOf("# file note", "# why the threshold is 5", "# inline note", replacement)
+            .joinToString(separator = "\n")
 
         val firstEdit = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
         val secondEdit = replaceRuleDslBlock(fullText = firstEdit, ruleId = "a", newRuleDsl = replacement)
@@ -60,7 +69,14 @@ class RuleBlockReplacementTest {
 
     @Test
     fun `a hash after an escaped quote stays in the string and CRLF comments move without their carriage return`() {
-        val original = "rule \"a\" {\r\n  when\r\n    code == \"a\\\"#b\"   # tail\r\n  then\r\n    flag \"hit\"\r\n}"
+        val original = """
+            rule "a" {
+              when
+                code == "a\"#b"   # tail
+              then
+                flag "hit"
+            }
+        """.trimIndent().replace(oldValue = "\n", newValue = "\r\n")
         val replacement = ruleText(id = "a", condition = """amount >= 10""")
 
         val result = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
@@ -70,7 +86,15 @@ class RuleBlockReplacementTest {
 
     @Test
     fun `kept comments take the indentation of an indented rule header`() {
-        val original = "  rule \"a\" {\n    # note\n    when\n      amount >= 5\n    then\n      flag \"hit\"\n  }"
+        val original = """
+            |  rule "a" {
+            |    # note
+            |    when
+            |      amount >= 5
+            |    then
+            |      flag "hit"
+            |  }
+        """.trimMargin()
         val replacement = ruleText(id = "a", condition = """amount >= 6""")
 
         val result = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
@@ -120,7 +144,7 @@ class RuleBlockReplacementTest {
         val first = ruleText(id = "first", condition = """amount >= 1""")
         val second = ruleText(id = "second", condition = """iban regex "^DE\d{18}$"""")
         val third = ruleText(id = "third", condition = """amount >= 3""")
-        val original = "$first\n\n$second\n\n$third"
+        val original = listOf(first, second, third).joinToString(separator = "\n\n")
         val replacement = ruleText(id = "second", condition = """amount >= 99""")
 
         val result = replaceRuleDslBlock(fullText = original, ruleId = "second", newRuleDsl = replacement)
@@ -171,7 +195,15 @@ class RuleBlockReplacementTest {
 
     @Test
     fun `replaces a rule whose header spreads over tabs and newlines`() {
-        val original = "rule\t\n\"a\"\n{\n  when\n    amount >= 5\n  then\n    flag \"hit\"\n}"
+        val original = "rule\t\n" + """
+            "a"
+            {
+              when
+                amount >= 5
+              then
+                flag "hit"
+            }
+        """.trimIndent()
         val replacement = ruleText(id = "a", condition = """amount >= 6""")
 
         val result = replaceRuleDslBlock(fullText = original, ruleId = "a", newRuleDsl = replacement)
@@ -181,7 +213,11 @@ class RuleBlockReplacementTest {
 
     @Test
     fun `a rule whose block cannot be delimited is left alone rather than appended a second time`() {
-        val broken = "rule \"broken\" {\n  when\n    amount >= 5"
+        val broken = """
+            rule "broken" {
+              when
+                amount >= 5
+        """.trimIndent()
 
         val result = replaceRuleDslBlock(
             fullText = broken,

@@ -361,11 +361,21 @@ class TopBarSectionTest {
     private fun twoEntryProject(): Path {
         val root = Files.createTempDirectory("app-bar")
         Files.createDirectories(root.resolve("rules"))
-        Files.writeString(root.resolve("rules/main.rule"), "rule \"main\" {\n  when a equals \"b\"\n  then c \"d\"\n}")
+        Files.writeString(root.resolve("rules/main.rule"), """
+            rule "main" {
+              when a equals "b"
+              then c "d"
+            }
+        """.trimIndent())
         Files.writeString(
             root.resolve("manifest.yaml"),
             listOf(FIRST_ENTRY, SECOND_ENTRY).joinToString(separator = "", prefix = "entries:\n") { id ->
-                "  - id: $id\n    rules:\n      - rules/main.rule\n"
+                """
+                    |  - id: $id
+                    |    rules:
+                    |      - rules/main.rule
+                    |
+                """.trimMargin()
             },
         )
         return root.resolve("manifest.yaml")

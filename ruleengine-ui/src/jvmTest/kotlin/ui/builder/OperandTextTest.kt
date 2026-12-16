@@ -42,8 +42,8 @@ class OperandTextTest {
         assertEquals(expected = "\"\$100\"", actual = written(typed = "\$100", type = "text"))
         assertEquals(expected = "\"a\"", actual = written(typed = "\"a\"", type = "text"))
         // A lone quote is text, not an already-quoted value: written bare it would open a string.
-        assertEquals(expected = "\"\\\"\"", actual = written(typed = "\"", type = "text"))
-        assertEquals(expected = "\"\\\"\"", actual = written(typed = "\"", type = null))
+        assertEquals(expected = """"\""""", actual = written(typed = "\"", type = "text"))
+        assertEquals(expected = """"\""""", actual = written(typed = "\"", type = null))
     }
 
     @Test

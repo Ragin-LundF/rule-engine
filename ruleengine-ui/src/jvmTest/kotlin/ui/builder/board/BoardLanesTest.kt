@@ -70,7 +70,16 @@ class BoardLanesTest {
 
     @Test
     fun `the stop of a then holding nothing else is not removed, and says why`() = runDesktopComposeUiTest {
-        val dsl = "rule \"r\" {\n  when\n    grade == \"a\"\n  then\n    stop\n  else\n    flag \"miss\"\n}"
+        val dsl = """
+            rule "r" {
+              when
+                grade == "a"
+              then
+                stop
+              else
+                flag "miss"
+            }
+        """.trimIndent()
         val state = stateOf(dsl = dsl)
         showLanes(state = state)
 
@@ -84,7 +93,15 @@ class BoardLanesTest {
 
     @Test
     fun `an outcome moves to another branch by keyboard through its grip's menu`() = runDesktopComposeUiTest {
-        val state = stateOf(dsl = "rule \"r\" {\n  when\n    p == 1\n  then\n    tick \"x\"\n    tock \"y\"\n}")
+        val state = stateOf(dsl = """
+            rule "r" {
+              when
+                p == 1
+              then
+                tick "x"
+                tock "y"
+            }
+        """.trimIndent())
         val moved = state.actionsOf(branch = RuleBranch.THEN).last().id
         showLanes(state = state)
 
@@ -104,7 +121,15 @@ class BoardLanesTest {
 
     @Test
     fun `an outcome moved down by keyboard keeps the focus on its own grip`() = runDesktopComposeUiTest {
-        val state = stateOf(dsl = "rule \"r\" {\n  when\n    p == 1\n  then\n    tick \"x\"\n    tock \"y\"\n}")
+        val state = stateOf(dsl = """
+            rule "r" {
+              when
+                p == 1
+              then
+                tick "x"
+                tock "y"
+            }
+        """.trimIndent())
         showLanes(state = state)
 
         val grip = onNodeWithContentDescription(label = "Move tick \"x\", opens menu")
@@ -122,7 +147,16 @@ class BoardLanesTest {
 
     @Test
     fun `a drag after the rule is re-read moves in the rule as it is now`() = runDesktopComposeUiTest {
-        val dsl = "rule \"r\" {\n  when\n    p == 1\n  then\n    tick \"x\"\n    tock \"y\"\n    tuck \"w\"\n}"
+        val dsl = """
+            rule "r" {
+              when
+                p == 1
+              then
+                tick "x"
+                tock "y"
+                tuck "w"
+            }
+        """.trimIndent()
         var current by mutableStateOf(value = stateOf(dsl = dsl))
         setContent {
             CompositionLocalProvider(LocalWindowSize provides DpSize(width = 1_536.dp, height = 864.dp)) {
@@ -172,7 +206,15 @@ class BoardLanesTest {
 
     @Test
     fun `dragging the grip still moves an outcome, and opens no menu`() = runDesktopComposeUiTest {
-        val state = stateOf(dsl = "rule \"r\" {\n  when\n    p == 1\n  then\n    tick \"x\"\n    tock \"y\"\n}")
+        val state = stateOf(dsl = """
+            rule "r" {
+              when
+                p == 1
+              then
+                tick "x"
+                tock "y"
+            }
+        """.trimIndent())
         val moved = state.actionsOf(branch = RuleBranch.THEN).last().id
         showLanes(state = state)
         val elseLane = onNodeWithText(text = "When false").fetchSemanticsNode().boundsInRoot
@@ -195,7 +237,15 @@ class BoardLanesTest {
 
     @Test
     fun `an outcome's remove icon removes it`() = runDesktopComposeUiTest {
-        val state = stateOf(dsl = "rule \"r\" {\n  when\n    p == 1\n  then\n    tick \"x\"\n    tock \"y\"\n}")
+        val state = stateOf(dsl = """
+            rule "r" {
+              when
+                p == 1
+              then
+                tick "x"
+                tock "y"
+            }
+        """.trimIndent())
         showLanes(state = state)
 
         onNodeWithContentDescription(label = "Remove Then outcome 2").performClick()
@@ -210,7 +260,14 @@ class BoardLanesTest {
 
     @Test
     fun `adding an action to a lane without an actions catalog is refused, and says why`() = runDesktopComposeUiTest {
-        val state = stateOf(dsl = "rule \"r\" {\n  when\n    p == 1\n  then\n    tick \"x\"\n}")
+        val state = stateOf(dsl = """
+            rule "r" {
+              when
+                p == 1
+              then
+                tick "x"
+            }
+        """.trimIndent())
         showLanes(state = state)
 
         onNodeWithContentDescription(label = "Add to Else, opens menu").performClick()
@@ -227,7 +284,14 @@ class BoardLanesTest {
 
     @Test
     fun `a refused drop shows its reason on the lane under the pointer`() = runDesktopComposeUiTest {
-        val state = stateOf(dsl = "rule \"r\" {\n  when\n    p == 1\n  then\n    tick \"x\"\n}")
+        val state = stateOf(dsl = """
+            rule "r" {
+              when
+                p == 1
+              then
+                tick "x"
+            }
+        """.trimIndent())
         val only = state.actionsOf(branch = RuleBranch.THEN).single().id
         val drag = BoardDragState()
         showLanes(state = state, drag = drag)

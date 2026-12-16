@@ -34,7 +34,8 @@ class BoardMovesTest {
     private fun List<BoardMove>.named(label: String): BoardMove = single { move -> move.label == label }
 
     private fun rule(whenLines: String, thenLines: String = "    tick \"x\""): String {
-        return "rule \"r\" {\n  when\n$whenLines\n  then\n$thenLines\n}"
+        // Line by line: both parts may span lines, which a trimIndent would re-indent.
+        return listOf("""rule "r" {""", "  when", whenLines, "  then", thenLines, "}").joinToString(separator = "\n")
     }
 
     @Test
@@ -118,7 +119,10 @@ class BoardMovesTest {
 
     @Test
     fun `an outcome moves up inside its own list and to another branch`() {
-        val state = stateOf(dsl = rule(whenLines = "    p == 1", thenLines = "    tick \"x\"\n    tock \"y\""))
+        val state = stateOf(dsl = rule(whenLines = "    p == 1", thenLines = """
+            |    tick "x"
+            |    tock "y"
+        """.trimMargin()))
         val second = state.actionsOf(branch = RuleBranch.THEN).last().id
 
         assertEquals(

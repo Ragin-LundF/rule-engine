@@ -21,8 +21,18 @@ class CodeOnlyBodyTest {
             writes = emptyList(),
             ownResolvedReads = emptyList(),
         )
-        val text = "rule \"other\" {\n  when a == 1\n  then mark \"x\"\n}\n\n" +
-            "rule \"odd\" {\n  when strange(1)\n  then mark \"y\"\n}\n"
+        val text = """
+            rule "other" {
+              when a == 1
+              then mark "x"
+            }
+
+            rule "odd" {
+              when strange(1)
+              then mark "y"
+            }
+
+        """.trimIndent()
 
         runDesktopComposeUiTest {
             setContent { AppTheme { CodeOnlyBody(rule = rule, ruleText = text) } }

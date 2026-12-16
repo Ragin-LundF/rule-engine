@@ -96,7 +96,14 @@ class LockedRuleViewTest {
     @Test
     fun `a code-only part tells a screen reader why it is code only`() = runDesktopComposeUiTest {
         val join = """joinByKey("week", buy: buys[tag in [["a"], "b"]].cost, back: backs.cost)[buy > back]"""
-        val ast = Parser(input = "rule \"r\" {\n  when\n    count($join) > 1\n  then\n    flag \"hit\"\n}")
+        val ast = Parser(input = """
+            rule "r" {
+              when
+                count($join) > 1
+              then
+                flag "hit"
+            }
+        """.trimIndent())
             .parseRules()
             .single()
         render(state = BuilderEditorState.fromBuilderRule(rule = RuleAstToBuilderMapper.map(rule = ast)))

@@ -242,8 +242,8 @@ class SchemaEditorModelsTest {
         return when (type) {
             FieldType.INTEGER -> "1 10"
             FieldType.DECIMAL -> "1.5 10.5"
-            FieldType.DATE -> "\"2024-01-01\" \"2024-12-31\""
-            FieldType.DATE_TIME -> "\"2024-01-01T00:00:00\" \"2024-12-31T23:59:59\""
+            FieldType.DATE -> """"2024-01-01" "2024-12-31""""
+            FieldType.DATE_TIME -> """"2024-01-01T00:00:00" "2024-12-31T23:59:59""""
             else -> "1 10"
         }
     }

@@ -489,8 +489,13 @@ fun ColumnScope.MainEditorContentSection(
             // ── Placeholder (when editor is empty) ─────────────────────
             if (ruleValue.text.isEmpty()) {
                 Text(
-                    text = "# Write your rules here…\nrule \"example\" {\n" +
-                            "    when field > value\n    then action \"result\"\n}",
+                    text = """
+                        # Write your rules here…
+                        rule "example" {
+                            when field > value
+                            then action "result"
+                        }
+                    """.trimIndent(),
                     modifier = Modifier.padding(
                         start = lineNumberWidthDp + ControlDimens.BORDER + editorPaddingDp,
                         top = editorPaddingDp,

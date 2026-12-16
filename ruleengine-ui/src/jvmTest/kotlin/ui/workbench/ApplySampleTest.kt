@@ -387,8 +387,29 @@ class ApplySampleTest {
     }
 
     private companion object {
-        const val RULE_TEXT: String = "rule \"big\" {\n  when\n    amount >= 500\n  then\n    label \"big\"\n}"
-        const val RULE_A: String = "rule \"a\" {\n  when\n    amount >= 1\n  then\n    label \"a\"\n}"
-        const val RULE_B: String = "rule \"b\" {\n  when\n    amount >= 2\n  then\n    label \"b\"\n}"
+        const val RULE_TEXT: String = """
+            rule "big" {
+              when
+                amount >= 500
+              then
+                label "big"
+            }
+        """.trimIndent()
+        const val RULE_A: String = """
+            rule "a" {
+              when
+                amount >= 1
+              then
+                label "a"
+            }
+        """.trimIndent()
+        const val RULE_B: String = """
+            rule "b" {
+              when
+                amount >= 2
+              then
+                label "b"
+            }
+        """.trimIndent()
     }
 }

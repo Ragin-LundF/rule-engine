@@ -31,7 +31,9 @@ class OutcomeSectionsTest {
         rest: String = "",
         actions: List<CatalogActionInfo> = listOf(CatalogActionInfo(name = "flag", argType = "string")),
     ): Rendered {
-        val dsl = "rule \"r\" {\n  when\n    grade == \"a\"\n  then\n    $then\n$rest}\n"
+        // Line by line: [rest] spans lines, which a trimIndent would re-indent.
+        val dsl = listOf("""rule "r" {""", "  when", """    grade == "a"""", "  then", "    $then", "$rest}", "")
+            .joinToString(separator = "\n")
         val state = BuilderEditorState.fromBuilderRule(
             rule = RuleAstToBuilderMapper.map(rule = Parser(input = dsl).parseRules().single()),
         )
@@ -77,7 +79,13 @@ class OutcomeSectionsTest {
 
             val written = rendered.written()
             assertTrue(
-                actual = written.contains(other = "  else\n    flag \"\"\n  not_exists\n    set value1 = \"\"\n}"),
+                actual = written.contains(other = """
+                      else
+                        flag ""
+                      not_exists
+                        set value1 = ""
+                    }
+                """.trimIndent()),
                 message = written,
             )
             val rule = Parser(input = written).parseRules().single()

@@ -143,7 +143,7 @@ class ValueExpressionRendererTest {
         values.forEach { value ->
             assertEquals(expected = value, actual = Lexer(input = renderText(value = value)).tokenize().first().text)
         }
-        assertEquals(expected = "\"^DE\\d{20}$\"", actual = renderText(value = "^DE\\d{20}$"))
+        assertEquals(expected = """"^DE\d{20}$"""", actual = renderText(value = "^DE\\d{20}$"))
     }
 
     private fun renderText(value: String): String {

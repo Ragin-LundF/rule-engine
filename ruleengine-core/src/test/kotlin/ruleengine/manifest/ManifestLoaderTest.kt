@@ -56,7 +56,14 @@ class ManifestLoaderTest {
     }
 
     private fun entryYaml(extra: String): String {
-        return "entries:\n  - id: e\n    schema: s.yaml\n    rules: [r.rule]\n    $extra\n"
+        return """
+            entries:
+              - id: e
+                schema: s.yaml
+                rules: [r.rule]
+                $extra
+
+        """.trimIndent()
     }
 
     @Test

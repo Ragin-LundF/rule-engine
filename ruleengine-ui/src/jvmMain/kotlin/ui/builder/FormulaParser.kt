@@ -109,7 +109,17 @@ object FormulaParser {
         val prefix = "    $field $operator "
         return readLiteral(
             text = text,
-            wrap = { value -> "rule \"$SYNTHETIC_ID\" {\n  when\n$prefix$value\n  then\n    $SYNTHETIC_ID \"x\"\n}" },
+            wrap = { value ->
+                // Joined line by line: a runtime trimIndent would re-indent a value that spans lines.
+                listOf(
+                    """rule "$SYNTHETIC_ID" {""",
+                    "  when",
+                    "$prefix$value",
+                    "  then",
+                    """    $SYNTHETIC_ID "x"""",
+                    "}",
+                ).joinToString(separator = "\n")
+            },
             line = CONDITION_LINE,
             offset = prefix.length,
             literalOf = { rule -> (rule.condition as? ConditionAst)?.value },
@@ -121,7 +131,16 @@ object FormulaParser {
         val prefix = "    $action "
         return readLiteral(
             text = text,
-            wrap = { value -> "rule \"$SYNTHETIC_ID\" {\n  when\n    $SYNTHETIC_ID == 1\n  then\n$prefix$value\n}" },
+            wrap = { value ->
+                listOf(
+                    """rule "$SYNTHETIC_ID" {""",
+                    "  when",
+                    "    $SYNTHETIC_ID == 1",
+                    "  then",
+                    "$prefix$value",
+                    "}",
+                ).joinToString(separator = "\n")
+            },
             line = ACTION_LINE,
             offset = prefix.length,
             literalOf = { rule -> rule.actions.singleOrNull()?.arguments?.singleOrNull() },
@@ -188,7 +207,15 @@ object FormulaParser {
 
     /** The value sits alone on [VALUE_LINE], so a parse error's column is a column of the author's text. */
     private fun wrapValue(value: String): String {
-        return "rule \"$SYNTHETIC_ID\" {\n  when\n    $SYNTHETIC_ID == 1\n  then\n    set $SYNTHETIC_ID =\n$value\n}"
+        return listOf(
+            """rule "$SYNTHETIC_ID" {""",
+            "  when",
+            "    $SYNTHETIC_ID == 1",
+            "  then",
+            "    set $SYNTHETIC_ID =",
+            value,
+            "}",
+        ).joinToString(separator = "\n")
     }
 
     /** The author's text sits on [line] after [offset] characters of wrapper, so a column maps back to it. */
@@ -233,7 +260,7 @@ object FormulaParser {
     private val OPTIONAL_SOURCE = Regex(pattern = """optional\s""")
 
     /** A valid example of a code-only list. */
-    private const val LIST_EXAMPLE: String = "[[\"a\"], \"b\"]"
+    private const val LIST_EXAMPLE: String = """[["a"], "b"]"""
 
     private const val MORE_THAN_ONE_VALUE = "That is more than one value. Edit the rest of the rule in Code."
 

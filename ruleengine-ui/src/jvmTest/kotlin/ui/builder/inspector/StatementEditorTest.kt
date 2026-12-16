@@ -31,7 +31,9 @@ class StatementEditorTest {
 
     private fun ruleWith(then: String, otherwise: String? = null): String {
         val elseBlock = otherwise?.let { statement -> "\n  else\n    $statement" }.orEmpty()
-        return "rule \"r\" {\n  when\n    grade == \"a\"\n  then\n    $then$elseBlock\n}"
+        // Line by line: the else block spans lines, which a trimIndent would re-indent.
+        return listOf("""rule "r" {""", "  when", """    grade == "a"""", "  then", "    $then$elseBlock", "}")
+            .joinToString(separator = "\n")
     }
 
     private class Rendered(val written: () -> String?, val messages: List<String>)
@@ -100,7 +102,16 @@ class StatementEditorTest {
 
     @Test
     fun `removing the only not exists statement drops the not exists block`() = runDesktopComposeUiTest {
-        val rule = "rule \"r\" {\n  when\n    grade == \"a\"\n  then\n    note \"a\"\n  not_exists\n    note \"c\"\n}"
+        val rule = """
+            rule "r" {
+              when
+                grade == "a"
+              then
+                note "a"
+              not_exists
+                note "c"
+            }
+        """.trimIndent()
         val rendered = render(rule = rule, branch = RuleBranch.NOT_EXISTS)
 
         onNodeWithText(text = "Remove statement").performClick()

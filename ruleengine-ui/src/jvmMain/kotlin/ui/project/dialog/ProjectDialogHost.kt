@@ -104,11 +104,21 @@ private fun removeEntryMessage(dialog: ProjectDialog.RemoveEntry): String {
     return buildString {
         append("Remove ${dialog.entryId} from the manifest.")
         if (dialog.deletable.isNotEmpty()) {
-            append("\n\nThese files belong to it alone and can be deleted:\n")
+            append("""
+
+
+                These files belong to it alone and can be deleted:
+
+            """.trimIndent())
             append(dialog.deletable.joinToString(separator = "\n") { "• ${it.relativePath}" })
         }
         if (dialog.shared.isNotEmpty()) {
-            append("\n\nKept either way — shared with another entry or outside the project:\n")
+            append("""
+
+
+                Kept either way — shared with another entry or outside the project:
+
+            """.trimIndent())
             append(dialog.shared.joinToString(separator = "\n") { "• $it" })
         }
     }

@@ -324,7 +324,13 @@ class RuleEngineBuilderTest {
     fun `a manifest with a misspelt key fails with the loader's hint`() {
         val dir = writeProject()
         val manifest = dir.resolve("typo-manifest.yaml")
-        Files.writeString(manifest, "entries:\n  - id: e\n    rules: [r.rule]\n    scop: accounts\n")
+        Files.writeString(manifest, """
+            entries:
+              - id: e
+                rules: [r.rule]
+                scop: accounts
+
+        """.trimIndent())
 
         val failure = assertFailsWithBuildException {
             RuleEngineBuilder.fromManifest(manifestPath = manifest)

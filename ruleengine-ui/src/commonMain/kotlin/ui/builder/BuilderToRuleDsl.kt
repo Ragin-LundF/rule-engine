@@ -132,7 +132,7 @@ object BuilderToRuleDsl {
      */
     private fun escapeStringLiteral(text: String): String {
         return OperandText.escapeText(
-            value = text.replace(regex = Regex(pattern = "\\s*\\R\\s*"), replacement = " "),
+            value = text.replace(regex = Regex(pattern = """\s*\R\s*"""), replacement = " "),
         )
     }
 

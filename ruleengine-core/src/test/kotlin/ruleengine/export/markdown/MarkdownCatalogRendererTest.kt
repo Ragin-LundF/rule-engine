@@ -37,7 +37,7 @@ class MarkdownCatalogRendererTest {
     }
 
     private fun oneRule(condition: String, description: String? = null): String {
-        val clause = description?.let { text -> "  description \"$text\"\n" }.orEmpty()
+        val clause = description?.let { text -> """  description "$text"""" + "\n" }.orEmpty()
 
         return renderRules(
             rules = """
@@ -123,7 +123,7 @@ class MarkdownCatalogRendererTest {
 
         assertTrue(actual = markdown.contains(other = "Either a \\| or b."), message = markdown)
         val indexRow = markdown.lines().single { line -> line.startsWith(prefix = "| [`r`]") }
-        val cellSeparators = Regex(pattern = "(?<!\\\\)\\|").findAll(input = indexRow).count()
+        val cellSeparators = Regex(pattern = """(?<!\\)\|""").findAll(input = indexRow).count()
         assertEquals(
             expected = 4,
             actual = cellSeparators,
@@ -133,20 +133,20 @@ class MarkdownCatalogRendererTest {
 
     @Test
     fun `markdown characters in prose and in the glance cell render literally`() {
-        val markdown = oneRule(condition = "purpose regex \"^A*B*$\" or purpose equals \"<b>[x]_y\\\\\"")
+        val markdown = oneRule(condition = """purpose regex "^A*B*$" or purpose equals "<b>[x]_y\\"""")
 
         val bullets = markdown.lines().filter { line -> line.startsWith(prefix = "- ") }
         assertEquals(
             expected = listOf(
-                "- Purpose matches the pattern \"^A\\*B\\*$\"",
-                "- Purpose is \"\\<b\\>\\[x\\]\\_y\\\\\"",
+                """- Purpose matches the pattern "^A\*B\*$"""",
+                """- Purpose is "\<b\>\[x\]\_y\\"""",
             ),
             actual = bullets,
             message = markdown,
         )
         val indexRow = markdown.lines().single { line -> line.startsWith(prefix = "| [`r`]") }
-        assertTrue(actual = indexRow.contains(other = "\"^A\\*B\\*$\""), message = indexRow)
-        assertTrue(actual = indexRow.contains(other = "\"\\<b\\>"), message = indexRow)
+        assertTrue(actual = indexRow.contains(other = """"^A\*B\*$""""), message = indexRow)
+        assertTrue(actual = indexRow.contains(other = """"\<b\>"""), message = indexRow)
     }
 
     // ── outcomes ──────────────────────────────────────────────────────────────
@@ -217,7 +217,12 @@ class MarkdownCatalogRendererTest {
         val markdown = oneRule(condition = "amount >= 1")
 
         assertTrue(
-            actual = markdown.contains(other = "**Applies when:**\n\n- Amount is at least 1\n"),
+            actual = markdown.contains(other = """
+                **Applies when:**
+
+                - Amount is at least 1
+
+            """.trimIndent()),
             message = markdown,
         )
     }
@@ -234,13 +239,19 @@ class MarkdownCatalogRendererTest {
 
     @Test
     fun `a nested group is indented under its own lead-in`() {
-        val markdown = oneRule(condition = "(amount >= 1 or amount <= 0)\n    and purpose contains \"x\"")
+        val markdown = oneRule(condition = """
+            (amount >= 1 or amount <= 0)
+                and purpose contains "x"
+        """.trimIndent())
 
         assertTrue(
             actual = markdown.contains(
-                other = "- Any of the following is true:\n" +
-                    "  - Amount is at least 1\n" +
-                    "  - Amount is at most 0\n"
+                other = """
+                    - Any of the following is true:
+                      - Amount is at least 1
+                      - Amount is at most 0
+
+                """.trimIndent()
             ),
             message = markdown,
         )

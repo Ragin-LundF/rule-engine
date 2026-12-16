@@ -70,7 +70,15 @@ class RunFilesTest {
 
     private fun text(ids: List<String>): String {
         return ids.joinToString(separator = "\n") { id ->
-            "rule \"$id\" {\n  when\n    a > 1\n  then\n    x \"y\"\n}\n"
+            """
+                rule "$id" {
+                  when
+                    a > 1
+                  then
+                    x "y"
+                }
+
+            """.trimIndent()
         }
     }
 }

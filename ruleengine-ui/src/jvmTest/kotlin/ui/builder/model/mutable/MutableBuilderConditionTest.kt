@@ -65,7 +65,7 @@ class MutableBuilderConditionTest {
             rule = BuilderRule.Supported(id = "r", conditionNodes = listOf(snapshot), actions = emptyList()),
         )
 
-        assertEquals(expected = "orderCode in [\"100\", 200, \"300\"]", actual = whenText(state = reloaded))
+        assertEquals(expected = """orderCode in ["100", 200, "300"]""", actual = whenText(state = reloaded))
     }
 
     @Test
@@ -76,6 +76,6 @@ class MutableBuilderConditionTest {
         condition.valueType = "text"
         condition.listItems.add("400")
 
-        assertEquals(expected = "orderCode in [\"100\", 200, \"300\", \"400\"]", actual = whenText(state = state))
+        assertEquals(expected = """orderCode in ["100", 200, "300", "400"]""", actual = whenText(state = state))
     }
 }

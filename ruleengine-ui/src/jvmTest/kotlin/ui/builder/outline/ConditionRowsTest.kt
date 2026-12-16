@@ -116,7 +116,12 @@ class ConditionRowsTest {
 
         // `a and b or c and d` is written with the brackets the parser reads into it, as Visual shows it.
         val written = rendered.written()
-        assertTrue(actual = written.contains("    )\n     or (\n        total < 9\n"), message = written)
+        assertTrue(actual = written.contains("""
+            |    )
+            |     or (
+            |        total < 9
+            |
+        """.trimMargin()), message = written)
     }
 
     @Test

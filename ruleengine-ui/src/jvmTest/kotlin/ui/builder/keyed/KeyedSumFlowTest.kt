@@ -429,9 +429,16 @@ class KeyedSumFlowTest {
         const val RULE_ID = "lean-months"
         const val STORE = "ledger.sales.store.byMonth[monthKey in ledger.closedMonths].net"
         const val PHONE = "ledger.sales.phone.byMonth[monthKey in ledger.auditedMonths].net"
-        const val MANIFEST = "name: lean\nentries:\n  - id: lean\n" +
-            "    schema: schema.yaml\n    actions: actions.yaml\n" +
-            "    rules:\n      - rules/lean.rule\n"
+        const val MANIFEST = """
+            name: lean
+            entries:
+              - id: lean
+                schema: schema.yaml
+                actions: actions.yaml
+                rules:
+                  - rules/lean.rule
+
+        """.trimIndent()
         const val CLOSED = "monthKey in ledger.closedMonths"
         const val OR_EMPTY_TOGGLE = "Treat a missing collection as empty · orEmpty"
         const val COMPACT_HEIGHT = 720
@@ -440,8 +447,14 @@ class KeyedSumFlowTest {
         const val ROW = "$ADS / sum(sumByKey(\"monthKey\", $WEB, $STORE, $PHONE)) < 0.18"
         const val GUARDED = "orEmpty(ledger.sales.store.byMonth)[monthKey in ledger.closedMonths].net"
         const val KIOSK = "ledger.sales.kiosk.byMonth[monthKey in ledger.closedMonths].net"
-        const val WRAPPED_ROW = "$ADS\n      / sum(sumByKey(\"monthKey\",\n          $WEB,\n" +
-            "          $STORE, # the shop\n          $PHONE))\n      < 0.18"
+        const val WRAPPED_ROW = """
+            $ADS
+                  / sum(sumByKey("monthKey",
+                      $WEB,
+                      $STORE, # the shop
+                      $PHONE))
+                  < 0.18
+        """.trimIndent()
         val RULE = """
             |rule "$RULE_ID" {
             |  description "Ad costs stay a small share of the sales."

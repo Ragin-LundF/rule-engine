@@ -86,7 +86,14 @@ class ConditionTreeOfTest {
     }
 
     private fun treeOf(condition: String): TreeNodeModel {
-        val text = "rule \"r\" {\n  when\n    $condition\n  then\n    label \"x\"\n}"
+        val text = """
+            rule "r" {
+              when
+                $condition
+              then
+                label "x"
+            }
+        """.trimIndent()
         val rule = Parser(input = text).parseRules().single()
         val built = RuleAstToBuilderMapper.map(rule = rule) as BuilderRule.Supported
         return conditionTreeOf(nodes = built.conditionNodes)

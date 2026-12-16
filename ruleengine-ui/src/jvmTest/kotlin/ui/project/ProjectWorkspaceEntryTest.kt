@@ -267,7 +267,13 @@ class ProjectWorkspaceEntryTest {
     @Test
     fun `a path change that waited on a save which changed the manifest is not applied over it`() {
         val (workspace, state) = openTwoEntryProject()
-        state.schemaText.value = "schema: typed\nfields:\n  purpose:\n    type: text\n"
+        state.schemaText.value = """
+            schema: typed
+            fields:
+              purpose:
+                type: text
+
+        """.trimIndent()
         val repathed = repathedFirst(workspace = workspace)
 
         workspace.applyManifestEditorState(edited = repathed)

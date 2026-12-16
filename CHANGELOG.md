@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 1.16.0
 
 ### Added
 - **The Schema canvas folds a structure's members.** The `PATH MEMBERS` caption of an object or collection with
@@ -13,6 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   session across selections and areas, and selecting a member of a folded structure unfolds it.
 
 ### Changed
+- **Dependencies updated to their latest stable versions.**
+    - Gradle wrapper 9.8.2 → 9.9.4
+    - Kotlin 2.4.21 → 2.5.0
+    - Compose Multiplatform 1.12.2 → 1.13.0
+    - Dokka 2.3.0 → 2.3.1
+    - IntelliJ Platform Gradle Plugin 2.20.0 → 2.20.1
+    - detekt 2.0.0-alpha.6 → 2.0.0-alpha.8. Its new default rule `StringShouldBeRawString` is followed:
+      strings with several escapes are raw strings now (`"""…"""`, multi-line text with `trimIndent()`).
+      Text that interpolates a value spanning lines, or that keeps trailing spaces, is joined line by line
+      instead, so its content stays exactly as before.
+    - Jackson stays on 3.2.4: in 3.3 the `BlackbirdModule` needs the jar's Java 25 classes, which the IDE's
+      plugin class loader does not see, so no schema loaded in the IntelliJ plugin.
+
 - **A release is uploaded to Maven Central as one deployment.** JReleaser now runs only in the root
   project: `ruleengine-model`, `ruleengine-core` and `ruleengine-ui` are staged into the root
   `build/staging-deploy` and sent in a single upload, instead of one deployment per module. The release

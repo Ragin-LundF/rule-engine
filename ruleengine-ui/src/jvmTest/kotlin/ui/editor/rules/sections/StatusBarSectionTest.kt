@@ -90,7 +90,13 @@ class StatusBarSectionTest {
         val root = Files.createTempDirectory("status-bar")
         Files.createDirectories(root.resolve("rules"))
         Files.writeString(root.resolve("rules/main.rule"), RULE)
-        Files.writeString(root.resolve("manifest.yaml"), "entries:\n  - id: default\n    rules:\n      - $RULE_FILE\n")
+        Files.writeString(root.resolve("manifest.yaml"), """
+            entries:
+              - id: default
+                rules:
+                  - $RULE_FILE
+
+        """.trimIndent())
         val state = newState()
         val workspace = ProjectWorkspace(state = state, chooseManifestToOpen = { root.resolve("manifest.yaml") })
         workspace.openProject()
@@ -148,7 +154,13 @@ class StatusBarSectionTest {
 
     private companion object {
         const val RULE_FILE = "rules/main.rule"
-        const val RULE = "rule \"main\" {\n  when a equals \"b\"\n  then c \"d\"\n}\n"
+        const val RULE = """
+            rule "main" {
+              when a equals "b"
+              then c "d"
+            }
+
+        """.trimIndent()
         const val REFUSAL = "Cannot remove a field that rules read"
         const val TOOLTIP_WAIT_MILLIS = 1000L
 

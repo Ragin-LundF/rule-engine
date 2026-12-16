@@ -115,7 +115,12 @@ internal fun TestInputField(
     )
 }
 
-private const val INPUT_PLACEHOLDER = "{\n  \"purpose\": \"rent\",\n  \"amount\": 750\n}"
+private const val INPUT_PLACEHOLDER = """
+    {
+      "purpose": "rent",
+      "amount": 750
+    }
+""".trimIndent()
 
 /** What the last run produced — nothing at all until one has been made. */
 @Suppress("FunctionNaming")

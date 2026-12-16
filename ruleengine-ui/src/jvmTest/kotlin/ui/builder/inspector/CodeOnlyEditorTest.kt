@@ -40,7 +40,14 @@ class CodeOnlyEditorTest {
     private val edited = """joinByKey("week", buy: buys[tag in [["a"], "c"]].cost, back: backs.cost)[buy > back]"""
 
     private fun ruleWith(part: String): String {
-        return "rule \"r\" {\n  when\n    count($part) > \$ceiling\n  then\n    flag \"hit\"\n}"
+        return $$"""
+            rule "r" {
+              when
+                count($$part) > $ceiling
+              then
+                flag "hit"
+            }
+        """.trimIndent()
     }
 
     private class Rendered(val state: BuilderEditorState, val written: () -> String?, val opened: () -> Int)
@@ -135,7 +142,14 @@ class CodeOnlyEditorTest {
         val source = """optional backs[grade in [["a"], "b"]].cost"""
         val changed = """optional backs[grade in [["a"], "c"]].cost"""
         val rule = { part: String ->
-            "rule \"r\" {\n  when\n    min(sumByKey(\"week\", buys.cost, $part)) > 0\n  then\n    flag \"hit\"\n}"
+            """
+                rule "r" {
+                  when
+                    min(sumByKey("week", buys.cost, $part)) > 0
+                  then
+                    flag "hit"
+                }
+            """.trimIndent()
         }
         val rendered = render(
             rule = rule(source),
@@ -172,7 +186,14 @@ class CodeOnlyEditorTest {
     @Test
     fun `a code-only list in a plain row is edited as code`() = runDesktopComposeUiTest {
         val rendered = render(
-            rule = "rule \"r\" {\n  when\n    grade == [[\"a\"], \"b\"]\n  then\n    flag \"hit\"\n}",
+            rule = """
+                rule "r" {
+                  when
+                    grade == [["a"], "b"]
+                  then
+                    flag "hit"
+                }
+            """.trimIndent(),
             steps = emptyList(),
         )
 
@@ -191,7 +212,14 @@ class CodeOnlyEditorTest {
     fun `a list action argument is edited as code, and text that does not read is refused`() =
         runDesktopComposeUiTest {
             val rendered = render(
-                rule = "rule \"r\" {\n  when\n    grade == \"a\"\n  then\n    mark [\"a\", 1]\n}",
+                rule = """
+                    rule "r" {
+                      when
+                        grade == "a"
+                      then
+                        mark ["a", 1]
+                    }
+                """.trimIndent(),
                 steps = emptyList(),
                 anchor = { state ->
                     InspectorAnchor.Statement(branch = RuleBranch.THEN, statementId = state.actions.single().id)

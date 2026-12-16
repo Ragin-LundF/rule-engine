@@ -34,14 +34,17 @@ class RuleLexerTest {
 
     @Test
     fun `keeps escaped quotes inside a string`() {
-        val tokens = lex(text = "\"a\\\"b\" x")
+        val tokens = lex(text = """"a\"b" x""")
 
-        assertEquals(expected = RuleTokenTypes.STRING to "\"a\\\"b\"", actual = tokens.first())
+        assertEquals(expected = RuleTokenTypes.STRING to """"a\"b"""", actual = tokens.first())
     }
 
     @Test
     fun `covers any input without gaps and marks unknown characters`() {
-        val text = "when € ~ \"x\\\n@ 1..2 ${'$'} - ="
+        val text = """
+            when € ~ "x\
+            @ 1..2 $ - =
+        """.trimIndent()
         val tokens = lex(text = text)
 
         assertEquals(expected = text, actual = tokens.joinToString(separator = "") { it.second })

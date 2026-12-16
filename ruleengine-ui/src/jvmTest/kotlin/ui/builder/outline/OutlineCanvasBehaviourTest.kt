@@ -464,18 +464,39 @@ class OutlineCanvasBehaviourTest {
 
     @Test
     fun `an AND group next to an AND loses its brackets, keeping the meaning and the round trip`() {
-        assertUngroups(conditions = "a == 1\n and (b == 2\n and c == 3)\n or d == 4", groupOf = "b")
+        assertUngroups(conditions = """
+            a == 1
+             and (b == 2
+             and c == 3)
+             or d == 4
+        """.trimIndent(), groupOf = "b")
     }
 
     @Test
     fun `an OR group between ORs loses its brackets, keeping the meaning and the round trip`() {
-        assertUngroups(conditions = "a == 1\n or (b == 2\n and c == 3\n or d == 4)\n or e == 5", groupOf = "d")
+        assertUngroups(conditions = """
+            a == 1
+             or (b == 2
+             and c == 3
+             or d == 4)
+             or e == 5
+        """.trimIndent(), groupOf = "d")
     }
 
     @Test
     fun `a group at the start and one at the end lose their brackets between ORs`() {
-        assertUngroups(conditions = "(a == 1\n or b == 2\n and c == 3)\n or d == 4", groupOf = "a")
-        assertUngroups(conditions = "d == 4\n or (a == 1\n and b == 2\n or c == 3)", groupOf = "c")
+        assertUngroups(conditions = """
+            (a == 1
+             or b == 2
+             and c == 3)
+             or d == 4
+        """.trimIndent(), groupOf = "a")
+        assertUngroups(conditions = """
+            d == 4
+             or (a == 1
+             and b == 2
+             or c == 3)
+        """.trimIndent(), groupOf = "c")
     }
 
     @Test
@@ -563,8 +584,15 @@ class OutlineCanvasBehaviourTest {
     }
 
     private fun rule(conditions: String): String {
-        return "rule \"r\" {\n  when\n    " + conditions.replace(oldValue = "\n ", newValue = "\n    ") +
-            "\n  then\n    flag \"hit\"\n}\n"
+        return listOf(
+            """rule "r" {""",
+            "  when",
+            "    " + conditions.replace(oldValue = "\n ", newValue = "\n    "),
+            "  then",
+            """    flag "hit"""",
+            "}",
+            "",
+        ).joinToString(separator = "\n")
     }
 
     private companion object {

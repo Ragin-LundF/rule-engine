@@ -118,7 +118,12 @@ class BuilderRulesControllerTest {
 
     @Test
     fun `an unchanged rule keeps the very same state instance`() {
-        text = "rule \"a\" {\n  when\n  then\n}"
+        text = """
+            rule "a" {
+              when
+              then
+            }
+        """.trimIndent()
         val c = controller()
         c.rebuildStateMap(rules = listOf(rule(id = "a")))
         val first = c.stateMap.value.getValue("a")
@@ -138,12 +143,23 @@ class BuilderRulesControllerTest {
      */
     @Test
     fun `a state whose dsl is no longer in the buffer is rebuilt`() {
-        text = "rule \"a\" {\n  when\n  then\n}"
+        text = """
+            rule "a" {
+              when
+              then
+            }
+        """.trimIndent()
         val c = controller()
         c.rebuildStateMap(rules = listOf(rule(id = "a")))
         val first = c.stateMap.value.getValue("a")
 
-        text = "rule \"a\" {\n  when\n    amount > 5\n  then\n}"
+        text = """
+            rule "a" {
+              when
+                amount > 5
+              then
+            }
+        """.trimIndent()
         c.rebuildStateMap(rules = listOf(rule(id = "a")))
 
         assertFalse(
@@ -220,19 +236,38 @@ class BuilderRulesControllerTest {
 
         c.add()
 
-        assertEquals(expected = "rule \"rule-1\" {\n  when\n  then\n}", actual = text)
+        assertEquals(expected = """
+            rule "rule-1" {
+              when
+              then
+            }
+        """.trimIndent(), actual = text)
     }
 
     @Test
     fun `adding to a non-empty buffer appends after a blank line`() {
-        text = "rule \"a\" {\n  when\n  then\n}"
+        text = """
+            rule "a" {
+              when
+              then
+            }
+        """.trimIndent()
         val c = controller()
         c.rebuildStateMap(rules = listOf(rule(id = "a")))
 
         c.add()
 
         assertEquals(
-            expected = "rule \"a\" {\n  when\n  then\n}\nrule \"rule-2\" {\n  when\n  then\n}",
+            expected = """
+                rule "a" {
+                  when
+                  then
+                }
+                rule "rule-2" {
+                  when
+                  then
+                }
+            """.trimIndent(),
             actual = text,
         )
     }
@@ -252,7 +287,12 @@ class BuilderRulesControllerTest {
 
     @Test
     fun `renaming moves the state, the selection, and rewrites the header`() {
-        text = "rule \"a\" {\n  when\n  then\n}"
+        text = """
+            rule "a" {
+              when
+              then
+            }
+        """.trimIndent()
         val c = controller()
         c.rebuildStateMap(rules = listOf(rule(id = "a")))
 
@@ -261,7 +301,12 @@ class BuilderRulesControllerTest {
         assertEquals(expected = setOf("b"), actual = c.stateMap.value.keys)
         assertEquals(expected = "b", actual = c.selectedId.value)
         assertEquals(expected = "b", actual = c.pendingId.value)
-        assertEquals(expected = "rule \"b\" {\n  when\n  then\n}", actual = text)
+        assertEquals(expected = """
+            rule "b" {
+              when
+              then
+            }
+        """.trimIndent(), actual = text)
     }
 
     @Test
@@ -300,7 +345,14 @@ class BuilderRulesControllerTest {
 
     @Test
     fun `renaming a locked rule keeps it locked and changes only the header text`() {
-        text = "rule \"a\" {\n  when\n    gross > 1\n  then\n    label \"x\"\n}"
+        text = """
+            rule "a" {
+              when
+                gross > 1
+              then
+                label "x"
+            }
+        """.trimIndent()
         val c = controller()
         val locked = BuilderRule.Unsupported(
             id = "a",
@@ -318,7 +370,14 @@ class BuilderRulesControllerTest {
         assertEquals(expected = "b", actual = renamed.ruleId)
         assertEquals(expected = "syntax", actual = renamed.lockReason)
         assertEquals(expected = BuilderLockKind.UNSUPPORTED_SYNTAX, actual = renamed.lockKind)
-        assertEquals(expected = "rule \"b\" {\n  when\n    gross > 1\n  then\n    label \"x\"\n}", actual = text)
+        assertEquals(expected = """
+            rule "b" {
+              when
+                gross > 1
+              then
+                label "x"
+            }
+        """.trimIndent(), actual = text)
     }
 
     /**
@@ -327,7 +386,10 @@ class BuilderRulesControllerTest {
      */
     @Test
     fun `a blank or already-taken name is ignored`() {
-        text = "rule \"a\" {}\nrule \"b\" {}"
+        text = """
+            rule "a" {}
+            rule "b" {}
+        """.trimIndent()
         val c = controller()
         c.rebuildStateMap(rules = listOf(rule(id = "a"), rule(id = "b")))
 
@@ -335,7 +397,10 @@ class BuilderRulesControllerTest {
         c.rename(oldId = "a", newId = "b")
 
         assertEquals(expected = setOf("a", "b"), actual = c.stateMap.value.keys)
-        assertEquals(expected = "rule \"a\" {}\nrule \"b\" {}", actual = text)
+        assertEquals(expected = """
+            rule "a" {}
+            rule "b" {}
+        """.trimIndent(), actual = text)
     }
 
     @Test
@@ -350,27 +415,52 @@ class BuilderRulesControllerTest {
 
     @Test
     fun `rename rewrites only the rule's own header, never a mention in a comment or string`() {
-        text = "# supersedes rule \"a\"\nrule \"a\" {\n  description \"was rule \\\"a\\\"\"\n  when\n  then\n}"
+        text = """
+            # supersedes rule "a"
+            rule "a" {
+              description "was rule \"a\""
+              when
+              then
+            }
+        """.trimIndent()
         val c = controller()
         c.rebuildStateMap(rules = listOf(rule(id = "a")))
 
         c.rename(oldId = "a", newId = "b")
 
         assertEquals(
-            expected = "# supersedes rule \"a\"\nrule \"b\" {\n  description \"was rule \\\"a\\\"\"\n  when\n  then\n}",
+            expected = """
+                # supersedes rule "a"
+                rule "b" {
+                  description "was rule \"a\""
+                  when
+                  then
+                }
+            """.trimIndent(),
             actual = text,
         )
     }
 
     @Test
     fun `rename finds a header whose keyword and id are separated by any whitespace`() {
-        text = "rule \t\n  \"a\" {\n  when\n  then\n}"
+        text = "rule \t\n" + """
+              "a" {
+              when
+              then
+            }
+        """.trimIndent()
         val c = controller()
         c.rebuildStateMap(rules = listOf(rule(id = "a")))
 
         c.rename(oldId = "a", newId = "b")
 
-        assertEquals(expected = "rule \t\n  \"b\" {\n  when\n  then\n}", actual = text)
+        val expected = "rule \t\n" + """
+              "b" {
+              when
+              then
+            }
+        """.trimIndent()
+        assertEquals(expected = expected, actual = text)
         assertEquals(expected = setOf("b"), actual = c.stateMap.value.keys)
     }
 
@@ -393,8 +483,20 @@ class BuilderRulesControllerTest {
     /** The dialog writes id and description together: a refused id must not leave the description written. */
     @Test
     fun `a refused rename says why and writes nothing, not even the description`() {
-        val dsl = "rule \"a\" {\n  when\n    gross > 1\n  then\n    label \"x\"\n}\n" +
-            "rule \"b\" {\n  when\n    gross < 1\n  then\n    label \"y\"\n}"
+        val dsl = """
+            rule "a" {
+              when
+                gross > 1
+              then
+                label "x"
+            }
+            rule "b" {
+              when
+                gross < 1
+              then
+                label "y"
+            }
+        """.trimIndent()
         text = dsl
         val c = controller()
         c.rebuildStateMap(rules = listOf(RuleAstToBuilderMapper.map(rule = Parser(input = dsl).parseRules().first())))
@@ -415,7 +517,14 @@ class BuilderRulesControllerTest {
 
     @Test
     fun `rename with a description rewrites both in one text change, and an unchanged id only the description`() {
-        val dsl = "rule \"a\" {\n  when\n    gross > 1\n  then\n    label \"x\"\n}"
+        val dsl = """
+            rule "a" {
+              when
+                gross > 1
+              then
+                label "x"
+            }
+        """.trimIndent()
         text = dsl
         val writes = mutableListOf<String>()
         val c = BuilderRulesController(ruleText = { text }, onRuleTextChange = { new -> text = new.also(writes::add) })
@@ -435,7 +544,14 @@ class BuilderRulesControllerTest {
     fun `a rule whose id holds a quote or a backslash is edited in place, never appended`() {
         listOf("say \"hi\"", "back\\slash").forEach { id ->
             val header = "rule \"${OperandText.escapeText(value = id)}\" {"
-            val dsl = "$header\n  when\n    gross > 1\n  then\n    label \"x\"\n}"
+            val dsl = """
+                $header
+                  when
+                    gross > 1
+                  then
+                    label "x"
+                }
+            """.trimIndent()
             text = dsl
             val c = controller()
             val parsed = Parser(input = dsl).parseRules().single()
@@ -453,7 +569,10 @@ class BuilderRulesControllerTest {
     /** States of rules deleted in Code mode are carried over, so the map is no guide to what is taken. */
     @Test
     fun `a name freed in the buffer can be taken even while a stale state still holds it`() {
-        text = "rule \"a\" {}\nrule \"b\" {}"
+        text = """
+            rule "a" {}
+            rule "b" {}
+        """.trimIndent()
         val c = controller()
         c.rebuildStateMap(rules = listOf(rule(id = "a"), rule(id = "b")))
         text = "rule \"a\" {}"
@@ -469,25 +588,71 @@ class BuilderRulesControllerTest {
 
     @Test
     fun `applying dsl replaces only the named rule's block`() {
-        text = "rule \"a\" {\n  when\n  then\n}\n\nrule \"b\" {\n  when\n  then\n}"
+        text = """
+            rule "a" {
+              when
+              then
+            }
+
+            rule "b" {
+              when
+              then
+            }
+        """.trimIndent()
         val c = controller()
 
-        c.applyDsl(ruleId = "a", newDsl = "rule \"a\" {\n  when\n    x > 1\n  then\n}")
+        c.applyDsl(ruleId = "a", newDsl = """
+            rule "a" {
+              when
+                x > 1
+              then
+            }
+        """.trimIndent())
 
         assertTrue(actual = "x > 1" in text)
-        assertTrue(actual = "rule \"b\" {\n  when\n  then\n}" in text, message = "sibling rules stay intact")
+        assertTrue(actual = """
+            rule "b" {
+              when
+              then
+            }
+        """.trimIndent() in text, message = "sibling rules stay intact")
     }
 
     @Test
     fun `a write from a state whose block changed since the last parse is refused and the text stays`() {
-        text = "rule \"a\" {\n  when\n    x > 1\n  then\n}"
+        text = """
+            rule "a" {
+              when
+                x > 1
+              then
+            }
+        """.trimIndent()
         val c = controller()
         c.rebuildStateMap(rules = listOf(RuleAstToBuilderMapper.map(rule = Parser(input = text).parseRules().single())))
-        text = "rule \"a\" {\n  when\n    x > 2\n  then\n} broken"
+        text = """
+            rule "a" {
+              when
+                x > 2
+              then
+            } broken
+        """.trimIndent()
 
-        val refusal = c.applyDsl(ruleId = "a", newDsl = "rule \"a\" {\n  when\n    x > 1\n  then\n    stop\n}")
+        val refusal = c.applyDsl(ruleId = "a", newDsl = """
+            rule "a" {
+              when
+                x > 1
+              then
+                stop
+            }
+        """.trimIndent())
 
         assertEquals(expected = STALE_EDIT_REFUSAL, actual = refusal)
-        assertEquals(expected = "rule \"a\" {\n  when\n    x > 2\n  then\n} broken", actual = text)
+        assertEquals(expected = """
+            rule "a" {
+              when
+                x > 2
+              then
+            } broken
+        """.trimIndent(), actual = text)
     }
 }

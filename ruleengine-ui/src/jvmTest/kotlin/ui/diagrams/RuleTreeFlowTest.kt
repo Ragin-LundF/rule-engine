@@ -99,5 +99,5 @@ class RuleTreeFlowTest {
     }
 }
 
-private const val PAYDAY_CONDITION = "count(existingLoans[lender in [\"payday-direct\", \"quickcash\"]]) >= 2"
+private const val PAYDAY_CONDITION = """count(existingLoans[lender in ["payday-direct", "quickcash"]]) >= 2"""
 private const val DEBT_RATIO_CONDITION = "\$debtToIncomeRatio > 0.35"
