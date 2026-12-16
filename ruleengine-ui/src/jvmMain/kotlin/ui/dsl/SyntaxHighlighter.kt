@@ -151,7 +151,7 @@ private fun AnnotatedString.Builder.styleTokens(
 ) {
     val lineStarts = lineStartOffsetsOf(text = text)
     // Partial or invalid text during editing: the failure is ignored, see above.
-    runCatching {
+    val _ = runCatching {
         val tokens = Lexer(input = text).tokenize().takeWhile { it.type != TokenType.EOF }
         tokens.forEachIndexed { index, tok ->
             styleToken(

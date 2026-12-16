@@ -378,7 +378,7 @@ fun ColumnScope.MainEditorContentSection(
                             textLayoutResult = result
                             val cursor = ruleValue.selection.start
                                 .coerceIn(0, ruleValue.text.length.coerceAtLeast(minimumValue = 0))
-                            runCatching { cursorRect = result.getCursorRect(offset = cursor) }
+                            val _ = runCatching { cursorRect = result.getCursorRect(offset = cursor) }
                         },
                         modifier = Modifier
                             .fillMaxWidth()

@@ -139,7 +139,7 @@ private fun CandidatePicker(
     // button when it opens.
     LaunchedEffect(searchFocus) {
         withFrameNanos { }
-        runCatching { searchFocus.requestFocus() }
+        val _ = runCatching { searchFocus.requestFocus() }
     }
     val shown = candidates.filter { candidate -> candidate.path.contains(other = query.trim(), ignoreCase = true) }
     PlainTextField(

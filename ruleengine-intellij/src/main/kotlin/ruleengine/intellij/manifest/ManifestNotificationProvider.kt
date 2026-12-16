@@ -3,7 +3,7 @@ package ruleengine.intellij.manifest
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileEditor.FileEditor
-import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.guessProjectDir
@@ -49,7 +49,7 @@ class ManifestNotificationProvider : EditorNotificationProvider, DumbAware {
         return Banner { editor ->
             EditorNotificationPanel(editor, EditorNotificationPanel.Status.Warning).apply {
                 text = problems.joinToString(separator = "; ")
-                createActionLabel("Open manifest") { FileEditorManager.getInstance(project).openFile(manifest, true) }
+                createActionLabel("Open manifest") { OpenFileDescriptor(project, manifest).navigate(true) }
             }
         }
     }
@@ -76,7 +76,7 @@ class ManifestNotificationProvider : EditorNotificationProvider, DumbAware {
     }
 
     private fun chooseManifest(project: Project, rule: VirtualFile) {
-        val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor()
+        val descriptor = FileChooserDescriptorFactory.singleFile()
             .withFileFilter { file -> ManifestFiles.isYaml(file = file) }
             .withTitle("Select the Manifest of ${rule.name}")
         val chosen = FileChooser.chooseFile(descriptor, project, rule.parent) ?: return

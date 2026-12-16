@@ -1,5 +1,6 @@
 import dev.detekt.gradle.Detekt
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import java.util.Properties
 
 plugins {
@@ -18,6 +19,11 @@ version = providers.gradleProperty("pluginVersion").getOrElse(libraryVersion)
 
 kotlin {
     jvmToolchain(25)
+    compilerOptions {
+        // The plugin runs on the IDE's own Kotlin stdlib (2.4.21 in 2026.3), so it must not call stdlib API
+        // newer than that; Kotlin 2.5 would otherwise reference classes the IDE does not have.
+        apiVersion.set(KotlinVersion.KOTLIN_2_4)
+    }
 }
 
 repositories {

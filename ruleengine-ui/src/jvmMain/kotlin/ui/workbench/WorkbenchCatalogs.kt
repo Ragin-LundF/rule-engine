@@ -188,8 +188,9 @@ internal fun earlierVariablesFrom(files: List<RuleSource>, uptoRuleId: String?):
     val variables = LinkedHashMap<String, EarlierVariable>()
     forEachEarlierAssignment(files = files, uptoRuleId = uptoRuleId) { file, rule, assignment ->
         if (rule.id == uptoRuleId) return@forEachEarlierAssignment
-        variables.getOrPut(key = assignment.name) {
-            EarlierVariable(
+        // The first assignment of a name is its producer.
+        if (assignment.name !in variables) {
+            variables[assignment.name] = EarlierVariable(
                 name = "\$${assignment.name}",
                 producerRuleId = rule.id,
                 producerFile = file.relativePath.takeUnless { path -> path == WHOLE_ENTRY_BUFFER },

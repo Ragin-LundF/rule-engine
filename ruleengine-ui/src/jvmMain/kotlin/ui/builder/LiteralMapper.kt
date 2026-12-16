@@ -60,7 +60,6 @@ internal fun literalToValue(lit: LiteralAst): LiteralValue? {
         is VariableRefLiteral -> LiteralValue(value = "\$${lit.name}", kind = LiteralKind.VARIABLE)
         // `$1` — the capture group of the action's own `extract` clause, written back bare by its kind.
         is ExtractionRefLiteral -> LiteralValue(value = "\$${lit.groupIndex}", kind = LiteralKind.VARIABLE)
-        else -> null
     }
 }
 

@@ -265,7 +265,7 @@ private fun ResultColumn(
             )
         }
         when {
-            showTabs && tab == TestResultTab.TRACE -> traceContent?.invoke(completed?.ruleResults.orEmpty())
+            showTabs && tab == TestResultTab.TRACE -> traceContent(completed.ruleResults)
             else -> OutcomeSection(outcome = state.outcome, onOpenRule = onOpenRule)
         }
     }

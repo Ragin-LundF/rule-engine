@@ -219,7 +219,7 @@ class SpecExampleTest {
                 message = "$label does not validate: ${errors.map { it.message }}\n${block.content}",
             )
 
-            runCatching { Compiler.compileRules(asts = asts, schema = schema) }.getOrElse { cause ->
+            runCatching { Compiler.compileRules(asts = asts, schema = schema) }.onFailure { cause ->
                 error("$label does not compile: ${cause.message}\n${block.content}")
             }
         }
@@ -239,12 +239,12 @@ class SpecExampleTest {
         val blocks = fencedBlocks(markdown = Files.readString(repoRoot.resolve("RULE-SPEC.md")))
 
         blocks.filter { isFieldSchemaBlock(block = it) }.forEach { block ->
-            runCatching { FieldSchemaLoader.loadFromString(content = block.content) }.getOrElse { cause ->
+            runCatching { FieldSchemaLoader.loadFromString(content = block.content) }.onFailure { cause ->
                 error("A RULE-SPEC field schema example does not load: ${cause.message}\n${block.content}")
             }
         }
         blocks.filter { isActionSchemaBlock(block = it) }.forEach { block ->
-            runCatching { ActionSchemaLoader.loadFromString(content = block.content) }.getOrElse { cause ->
+            runCatching { ActionSchemaLoader.loadFromString(content = block.content) }.onFailure { cause ->
                 error("A RULE-SPEC action schema example does not load: ${cause.message}\n${block.content}")
             }
         }

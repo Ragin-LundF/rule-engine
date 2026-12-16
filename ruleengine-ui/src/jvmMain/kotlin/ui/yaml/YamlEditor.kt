@@ -221,7 +221,7 @@ private fun YamlTextField(
         },
         onTextLayout = { result ->
             val cursor = value.selection.start.coerceIn(0, value.text.length.coerceAtLeast(0))
-            runCatching { ac.cursorRect = result.getCursorRect(cursor) }
+            val _ = runCatching { ac.cursorRect = result.getCursorRect(cursor) }
         },
         modifier = Modifier
             .fillMaxWidth()

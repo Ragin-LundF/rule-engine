@@ -14,7 +14,10 @@ internal class HintFreeClipboard(
     private val hinted: Boolean,
 ) : Clipboard {
 
+    // The interface still requires this member; it only forwards, so the deprecated call stays with Compose.
+    @Deprecated(message = "Use platform-specific extension to get platform reference.")
     override val nativeClipboard: NativeClipboard
+        @Suppress("DEPRECATION")
         get() = inner.nativeClipboard
 
     override suspend fun getClipEntry(): ClipEntry? {

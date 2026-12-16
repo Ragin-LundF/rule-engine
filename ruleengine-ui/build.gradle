@@ -61,6 +61,8 @@ tasks.named("jvmTest") {
     systemProperty("java.util.prefs.PreferencesFactory", "ui.settings.InMemoryPreferencesFactory")
     systemProperty("docScreenshots", providers.gradleProperty("docScreenshots").getOrElse(""))
     systemProperty("redesignScreenshots", providers.gradleProperty("redesignScreenshots").getOrElse(""))
+    // Skiko loads its native renderer with System.load; Java 25 warns unless native access is granted.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat

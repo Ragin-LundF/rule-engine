@@ -50,7 +50,7 @@ class ManifestLinks(private val project: Project) : PersistentStateComponent<Man
     fun link(rule: VirtualFile, manifest: VirtualFile) {
         store(rule = rule, manifest = manifest)
         EditorNotifications.getInstance(project).updateNotifications(rule)
-        DaemonCodeAnalyzer.getInstance(project).restart()
+        DaemonCodeAnalyzer.getInstance(project).restart("rule file linked to its manifest")
     }
 
     // Synchronized: detection stores links from background highlighting threads too.

@@ -15,7 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Dependencies updated to their latest stable versions.**
     - Gradle wrapper 9.8.2 → 9.9.4
-    - Kotlin 2.4.21 → 2.5.0
+    - Kotlin 2.4.21 → 2.5.0. The IntelliJ plugin compiles against Kotlin API 2.4, because it runs on the IDE's
+      own stdlib (2.4.21 in 2026.3). Without that, every exhaustive `when` used a 2.5-only stdlib class, which
+      the Plugin Verifier reported 57 times as a possible `NoClassDefFoundError`. The deprecated
+      `-Xjvm-default=all` is now `-jvm-default=no-compatibility`, and the compiler warnings Kotlin 2.5 and the
+      IDE APIs reported (unused results, a redundant `else`, needless `?.`, deprecated file-chooser,
+      open-file, read-action and daemon-restart calls) are fixed.
     - Compose Multiplatform 1.12.2 → 1.13.0
     - Dokka 2.3.0 → 2.3.1
     - IntelliJ Platform Gradle Plugin 2.20.0 → 2.20.1

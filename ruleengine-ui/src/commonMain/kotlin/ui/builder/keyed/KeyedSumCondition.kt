@@ -291,7 +291,7 @@ private fun KeyedSumGroup(
     // The × just clicked is gone with its source: focus goes on to the way back.
     LaunchedEffect(focusUndo, removed) {
         if (focusUndo && removed != null) {
-            runCatching { undoFocus.requestFocus() }
+            val _ = runCatching { undoFocus.requestFocus() }
             focusUndo = false
         }
     }

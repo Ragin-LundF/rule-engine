@@ -329,7 +329,9 @@ internal object JoinRewrites {
 
                 // Code only: its text is not rewritten, but each name it reads at its own level counts as read, so a
                 // removal or a rename that would leave it reading a gone member is refused.
-                is BuilderOperand.Raw -> operand.also { namesReadBy(operand.dsl).forEach { name -> rename(name) } }
+                is BuilderOperand.Raw -> operand.also {
+                    namesReadBy(operand.dsl).forEach { name -> val _ = rename(name) }
+                }
                 is BuilderOperand.Literal, is BuilderOperand.ListLiteral -> operand
             }
         }

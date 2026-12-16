@@ -55,7 +55,7 @@ fun RuleWorkspaceColumn(
         // Guarded: the first selection can arrive in the same frame the column is first composed, and a
         // requester that is not attached yet throws rather than queueing the request.
         if (selectionKey != null) {
-            runCatching { focus.requestFocus() }
+            val _ = runCatching { focus.requestFocus() }
         }
     }
     Column(

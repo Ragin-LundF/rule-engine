@@ -1,10 +1,11 @@
 package ruleengine.intellij.manifest.toolwindow
 
 import com.intellij.openapi.Disposable
-import com.intellij.openapi.application.runReadAction
+import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.ui.DoubleClickListener
@@ -50,8 +51,8 @@ class ManifestTreePanel(private val project: Project, parentDisposable: Disposab
     }
 
     private fun show(file: VirtualFile) {
-        val root = runReadAction {
-            val manifest = manifestOf(file = file) ?: return@runReadAction null
+        val root = runReadActionBlocking {
+            val manifest = manifestOf(file = file) ?: return@runReadActionBlocking null
             shownManifest = manifest
             ManifestTreeModel.build(project = project, manifestFile = manifest)
         } ?: return
@@ -76,7 +77,7 @@ class ManifestTreePanel(private val project: Project, parentDisposable: Disposab
         if (node.isRule && manifest != null) {
             ManifestLinks.getInstance(project).link(rule = file, manifest = manifest)
         }
-        FileEditorManager.getInstance(project).openFile(file, true)
+        OpenFileDescriptor(project, file).navigate(true)
         return true
     }
 

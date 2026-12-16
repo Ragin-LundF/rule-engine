@@ -10,6 +10,7 @@ import ruleengine.jackson.JacksonUtil
 import ruleengine.manifest.ManifestLoader
 import ruleengine.schema.ActionSchemaLoader
 import ruleengine.schema.FieldSchemaLoader
+import tools.jackson.module.kotlin.readValue
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -46,7 +47,7 @@ class FullManifestIntegrationTest {
             val inputJson = Files.readString(inputPath)
 
             val inputMap = runCatching {
-                JacksonUtil.jsonMapper.readValue(inputJson, Map::class.java) as Map<String, Any?>
+                JacksonUtil.jsonMapper.readValue<Map<String, Any?>>(inputJson)
             }.getOrElse { throwable ->
                 throw AssertionError("Failed to parse input JSON '${inputPath}': ${throwable.message}")
             }

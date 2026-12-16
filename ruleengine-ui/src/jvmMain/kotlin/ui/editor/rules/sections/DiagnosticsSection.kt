@@ -116,7 +116,7 @@ fun DiagnosticsSection(state: RuleEditorState) {
                     }
                 }
                 // Jump cursor to the diagnostic location in the editor
-                runCatching {
+                val _ = runCatching {
                     val line = d.line ?: return@runCatching
                     val col = d.column ?: 1
                     if (line > 0) {
