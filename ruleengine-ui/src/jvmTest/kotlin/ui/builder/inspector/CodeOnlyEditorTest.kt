@@ -205,7 +205,7 @@ class CodeOnlyEditorTest {
 
         val written = rendered.written().orEmpty()
         assertTrue(actual = written.contains(other = """grade == [["a"], "c"]"""), message = written)
-        Parser(input = written).parseRules().single()
+        assertEquals(expected = 1, actual = Parser(input = written).parseRules().size, message = written)
     }
 
     @Test
@@ -235,7 +235,7 @@ class CodeOnlyEditorTest {
 
             val written = rendered.written().orEmpty()
             assertTrue(actual = written.contains(other = """mark ["a", 2, true]"""), message = written)
-            Parser(input = written).parseRules().single()
+            assertEquals(expected = 1, actual = Parser(input = written).parseRules().size, message = written)
         }
 
     private fun ComposeUiTest.replaceAndApply(old: String, new: String) {

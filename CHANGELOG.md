@@ -21,7 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `-Xjvm-default=all` is now `-jvm-default=no-compatibility`, and the compiler warnings Kotlin 2.5 and the
       IDE APIs reported (unused results, a redundant `else`, needless `?.`, deprecated file-chooser,
       open-file, read-action and daemon-restart calls) are fixed.
-    - Compose Multiplatform 1.12.2 → 1.13.0
+    - Compose Multiplatform 1.12.2 → 1.13.0. Every text field now uses the state-based `BasicTextField` /
+      `OutlinedTextField` (`TextFieldState`), as the value-based ones are deprecated. The documents stay
+      `TextFieldValue` and strings; one shared bridge keeps the two in step. Highlighting is an
+      `OutputTransformation`. The stray shortcut space and the `}` dedent are an `InputTransformation`.
+      Enter, Tab and completions edit the field directly, so a key pressed right after typing never works
+      on the text from before. Text loaded from outside (another file, a Builder edit) clears the field's
+      undo history, so undo cannot bring back another document's text. The UI tests are free of compiler
+      warnings too.
     - Dokka 2.3.0 → 2.3.1
     - IntelliJ Platform Gradle Plugin 2.20.0 → 2.20.1
     - detekt 2.0.0-alpha.6 → 2.0.0-alpha.8. Its new default rule `StringShouldBeRawString` is followed:

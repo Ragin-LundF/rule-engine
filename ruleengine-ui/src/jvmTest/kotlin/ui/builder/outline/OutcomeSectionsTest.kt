@@ -123,7 +123,8 @@ class OutcomeSectionsTest {
         waitForIdle()
 
         assertTrue(actual = !rendered.written().contains(other = "else"), message = rendered.written())
-        Parser(input = rendered.written()).parseRules().single()
+        val written = rendered.written()
+        assertEquals(expected = 1, actual = Parser(input = written).parseRules().size, message = written)
     }
 
     @Test
@@ -134,7 +135,8 @@ class OutcomeSectionsTest {
         waitForIdle()
 
         assertTrue(actual = !rendered.written().contains(other = "not_exists"), message = rendered.written())
-        Parser(input = rendered.written()).parseRules().single()
+        val written = rendered.written()
+        assertEquals(expected = 1, actual = Parser(input = written).parseRules().size, message = written)
     }
 
     @Test

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
+import ui.editor.PlainYamlField
 import ui.manifest.ManifestEditorPanel
 import ui.manifest.RuleFileFlow
 import ui.manifest.model.ManifestEditorState
@@ -42,12 +43,7 @@ fun ManifestAreaScreen(
         onValueChange: (TextFieldValue) -> Unit,
         modifier: Modifier,
     ) -> Unit = { value, onValueChange, fieldModifier ->
-        androidx.compose.material.OutlinedTextField(
-            value = value.text,
-            onValueChange = { text -> onValueChange(TextFieldValue(text = text)) },
-            modifier = fieldModifier,
-            textStyle = androidx.compose.material.MaterialTheme.typography.body2,
-        )
+        PlainYamlField(value = value, onValueChange = onValueChange, modifier = fieldModifier)
     },
 ) {
     ManifestEditorPanel(

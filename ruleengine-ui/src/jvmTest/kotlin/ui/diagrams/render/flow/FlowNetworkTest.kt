@@ -12,7 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import ui.diagrams.model.flow.FlowEdgeModel
 import kotlin.test.Test
@@ -53,7 +53,7 @@ class FlowNetworkTest {
             targetHeight = 120
             waitForIdle()
 
-            assertEquals(expected = before.y + 40f, actual = bounds!!.curves(edges = listOf(edge)).single().second.y)
+            assertEquals(expected = before.y + 40f, actual = bounds.curves(edges = listOf(edge)).single().second.y)
         }
     }
 
@@ -79,7 +79,7 @@ class FlowNetworkTest {
             zoom = 1.7f
             waitForIdle()
 
-            assertEquals(expected = before, actual = bounds!!.curves(edges = listOf(edge)))
+            assertEquals(expected = before, actual = bounds.curves(edges = listOf(edge)))
         }
     }
 

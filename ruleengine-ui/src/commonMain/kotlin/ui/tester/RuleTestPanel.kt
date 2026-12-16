@@ -35,6 +35,7 @@ import ui.TextSecondary
 import ui.components.PrimaryButton
 import ui.components.SectionTitle
 import ui.components.style.focusRing
+import ui.components.text.rememberTextFieldStateOf
 import ui.tester.model.SimulationOutcome
 import ui.tester.model.TestInputState
 import ui.theme.WorkbenchType
@@ -92,9 +93,9 @@ internal fun TestInputField(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS)
+    val field = rememberTextFieldStateOf(value = state.inputJson, onValueChange = onJsonChange)
     BasicTextField(
-        value = state.inputJson,
-        onValueChange = onJsonChange,
+        state = field,
         modifier = modifier
             .fillMaxWidth()
             .height(height = height)
@@ -106,11 +107,11 @@ internal fun TestInputField(
             .padding(horizontal = ControlDimens.CONTROL_PADDING_H, vertical = ControlDimens.CONTROL_PADDING_V),
         textStyle = textStyle.copy(color = TextPrimary),
         cursorBrush = SolidColor(value = PrimaryBlue),
-        decorationBox = { field ->
-            if (state.inputJson.isEmpty()) {
+        decorator = { innerTextField ->
+            if (field.text.isEmpty()) {
                 Text(text = INPUT_PLACEHOLDER, style = textStyle, color = TextSecondary)
             }
-            field()
+            innerTextField()
         },
     )
 }

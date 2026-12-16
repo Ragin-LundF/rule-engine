@@ -2,6 +2,7 @@ package ui.editor.rules.sections
 
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -15,6 +16,7 @@ class LineNumberOffsetsTest {
 
     private val measurer = TextMeasurer(
         defaultFontFamilyResolver = createFontFamilyResolver(),
+        defaultLocaleList = LocaleList(languageTags = "en-US"),
         defaultDensity = Density(density = 1f),
         defaultLayoutDirection = LayoutDirection.Ltr,
     )

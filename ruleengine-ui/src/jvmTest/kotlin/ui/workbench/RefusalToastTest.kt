@@ -203,7 +203,7 @@ class RefusalToastTest {
 
                 assertEquals(expected = rowsBefore, actual = productNodeCount(), message = "the field is still there")
                 val unparsable = hasText(text = "Fix the rule text first: rules/$FILE_READING does not parse.")
-                onAllNodes(matcher = unparsable and inToast).fetchSemanticsNodes().single()
+                onNode(matcher = unparsable and inToast).assertExists()
             }
         } finally {
             root.toFile().deleteRecursively()

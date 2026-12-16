@@ -78,7 +78,7 @@ class OutlineCanvasBehaviourTest {
         )
         assertTrue(actual = generated.contains("c == 3"), message = generated)
         // Still parses, which is the only real test of a generated bracket.
-        Parser(input = generated).parseRules().single()
+        assertEquals(expected = 1, actual = Parser(input = generated).parseRules().size, message = generated)
     }
 
     @Test
@@ -161,7 +161,7 @@ class OutlineCanvasBehaviourTest {
         val inner = outer.nodes.last()
         assertEquals(expected = 2, actual = outer.nodes.size)
         assertTrue(actual = inner is MutableConditionNode.Group && inner.joinToPrevious == "or", message = generated)
-        Parser(input = generated).parseRules().single()
+        assertEquals(expected = 1, actual = Parser(input = generated).parseRules().size, message = generated)
     }
 
     @Test
@@ -234,7 +234,7 @@ class OutlineCanvasBehaviourTest {
         listOf("then", "else", "not_exists", "stop", "tier", "big", "small", "unknown").forEach { part ->
             assertTrue(actual = generated.contains(part), message = "'$part' missing from:\n$generated")
         }
-        Parser(input = generated).parseRules().single()
+        assertEquals(expected = 1, actual = Parser(input = generated).parseRules().size, message = generated)
     }
 
     @Test

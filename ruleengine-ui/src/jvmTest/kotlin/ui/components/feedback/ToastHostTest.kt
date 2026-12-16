@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -136,7 +137,7 @@ class ToastHostTest {
             setContent {
                 AppTheme {
                     Column {
-                        BasicTextField(value = "", onValueChange = {}, modifier = Modifier)
+                        BasicTextField(state = rememberTextFieldState(), modifier = Modifier)
                         ToastHost(state = toast)
                     }
                 }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import ui.TextSecondary
 import ui.components.SectionTitle
+import ui.editor.PlainYamlField
 import ui.editor.YamlEditorPane
 import ui.editor.yaml.YamlModelSync
 import ui.schema.canvas.SchemaCanvas
@@ -71,12 +71,7 @@ fun SchemaEditorPanel(
         onValueChange: (TextFieldValue) -> Unit,
         modifier: Modifier,
     ) -> Unit = { value, onValueChange, fieldModifier ->
-        OutlinedTextField(
-            value = value.text,
-            onValueChange = { onValueChange(TextFieldValue(text = it)) },
-            modifier = fieldModifier,
-            textStyle = MaterialTheme.typography.body2,
-        )
+        PlainYamlField(value = value, onValueChange = onValueChange, modifier = fieldModifier)
     },
 ) {
     Column(

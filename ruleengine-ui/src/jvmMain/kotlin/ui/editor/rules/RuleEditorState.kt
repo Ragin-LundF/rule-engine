@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.CoroutineScope
 import ruleengine.core.domain.dto.action.ActionSchema
@@ -18,7 +17,6 @@ import ruleengine.manifest.ManifestEntry
 import ruleengine.manifest.ManifestPathResolver
 import ruleengine.manifest.ProjectManifest
 import ui.actions.model.ActionEditorState
-import ui.autocompletion.model.CompletionItem
 import ui.components.feedback.ToastKind
 import ui.components.feedback.ToastState
 import ui.diagrams.model.DiagramViewKind
@@ -27,7 +25,6 @@ import ui.dock.DockPersistence
 import ui.dock.model.DockSurface
 import ui.dsl.model.DslCursorContext
 import ui.dsl.model.DslSection
-import ui.editor.CodeEditing
 import ui.editor.rules.model.StatusKind
 import ui.editor.rules.model.ViewMode
 import ui.editor.yaml.YamlModelSync
@@ -354,18 +351,6 @@ class RuleEditorState(
         autoCompleteWord.value = ""
         autoCompleteIndex.value = 0
         autoCompleteWordStart.value = 0
-    }
-
-    /** Accept an autocomplete suggestion and insert it at the current cursor position. */
-    fun acceptSuggestion(item: CompletionItem) {
-        val edit = CodeEditing.applySuggestion(
-            text = ruleValue.value.text,
-            wordStart = autoCompleteWordStart.value,
-            cursor = ruleValue.value.selection.start,
-            insertText = item.insertText,
-        )
-        ruleValue.value = TextFieldValue(text = edit.text, selection = TextRange(index = edit.cursor))
-        showAutoComplete.value = false
     }
 
     /**

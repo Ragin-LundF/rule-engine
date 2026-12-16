@@ -79,7 +79,7 @@ class BoardBehaviourTest {
 
         assertTrue(actual = generated.contains("("), message = "no bracket in:\n$generated")
         assertTrue(actual = generated.contains("c == 3"), message = generated)
-        Parser(input = generated).parseRules().single()
+        assertEquals(expected = 1, actual = Parser(input = generated).parseRules().size, message = generated)
     }
 
     @Test
@@ -117,7 +117,7 @@ class BoardBehaviourTest {
             actual = state.conditionNodes.size,
             message = "and should no longer be at the top level",
         )
-        Parser(input = generate(state = state)).parseRules().single()
+        assertEquals(expected = 1, actual = Parser(input = generate(state = state)).parseRules().size)
     }
 
     @Test

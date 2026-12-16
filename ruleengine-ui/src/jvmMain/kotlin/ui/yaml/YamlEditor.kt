@@ -8,11 +8,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +42,10 @@ import ui.TextMuted
 import ui.TextPrimary
 import ui.autocompletion.AutoCompleteDropdown
 import ui.autocompletion.model.CompletionItem
+import ui.components.text.currentValue
+import ui.components.text.highlightedBy
+import ui.components.text.rememberTextFieldStateOf
+import ui.components.text.setValue
 import ui.editor.CodeEditing
 import ui.settings.SettingsController
 import ui.theme.PanelType
@@ -80,7 +88,8 @@ private class YamlAutoCompleteState {
  * - Tab inserts 2 spaces; Shift+Tab removes 2 spaces
  * - Completions shown when cursor is at the start of a line (not only while typing)
  *
- * The [value] / [onValueChange] pair follows the same contract as [BasicTextField].
+ * [value] is the document; every edit and caret move reaches [onValueChange], and a new [value] from outside
+ * replaces the field's text.
  */
 @Composable
 fun YamlEditor(
@@ -92,20 +101,16 @@ fun YamlEditor(
     buildCompletions: ((YamlCursorContext) -> List<CompletionItem>)? = null,
     placeholder: String = "",
 ) {
-    // ── Highlighted display value ─────────────────────────────────────────────
-    // The TextFieldValue is NOT cached by remember, so selection always reflects the current
-    // cursor position (fixes arrow-key navigation: stale selection bug).
-    //
-    // `isDark` is a key for the same reason as in the rule editor: the annotator bakes palette
-    // colours into the spans, and a snapshot read inside a remember block does not invalidate it.
-    val annotatedText = remember(value.text, ThemeController.isDark) { annotate(value.text) }
-    val highlightedValue = TextFieldValue(
-        annotatedString = annotatedText,
-        selection = value.selection,
-        composition = value.composition,
-    )
-
     val ac = remember { YamlAutoCompleteState() }
+    val field = rememberTextFieldStateOf(value = value) { edited ->
+        // Any edit or caret move ends the shortcut's window for a stray space, as the text-input path's did.
+        ac.swallowShortcutSpace = false
+        onValueChange(edited)
+    }
+    // `isDark` is a key because the annotator bakes palette colours into the spans, and a snapshot read inside
+    // the transformation does not rerun it.
+    val latestAnnotate by rememberUpdatedState(newValue = annotate)
+    val highlighting = remember(ThemeController.isDark) { highlightedBy { text -> latestAnnotate(text) } }
 
     TrackYamlCursor(value = value, ac = ac)
 
@@ -125,13 +130,14 @@ fun YamlEditor(
     }
 
     fun acceptSuggestion(item: CompletionItem) {
+        val current = field.currentValue()
         val edit = CodeEditing.applySuggestion(
-            text = value.text,
+            text = current.text,
             wordStart = ac.wordStart,
-            cursor = value.selection.start,
+            cursor = current.selection.start,
             insertText = item.insertText,
         )
-        onValueChange(TextFieldValue(text = edit.text, selection = TextRange(edit.cursor)))
+        field.setValue(value = TextFieldValue(text = edit.text, selection = TextRange(edit.cursor)))
         ac.visible = false
     }
 
@@ -146,9 +152,8 @@ fun YamlEditor(
             .padding(all = PanelDimens.SPACE_10),
     ) {
         YamlTextField(
-            highlightedValue = highlightedValue,
-            value = value,
-            onValueChange = onValueChange,
+            field = field,
+            highlighting = highlighting,
             ac = ac,
             suggestions = filteredSuggestions,
             completionsAvailable = buildCompletions != null,
@@ -156,7 +161,7 @@ fun YamlEditor(
         )
 
         // ── Placeholder when empty ────────────────────────────────────────────
-        if (value.text.isEmpty() && placeholder.isNotEmpty()) {
+        if (field.text.isEmpty() && placeholder.isNotEmpty()) {
             androidx.compose.material.Text(
                 text = placeholder,
                 style = TextStyle(
@@ -183,45 +188,43 @@ fun YamlEditor(
 }
 
 /**
- * The text field itself: highlighted display value in, plain edits out.
+ * The text field itself: plain text in [field], drawn with [highlighting].
  *
- * Reports the caret's on-screen rectangle through [ac] so the completion popup can sit under it.
+ * Reports the caret's on-screen rectangle through [ac] so the completion popup can sit under it. The key bindings
+ * read the field and edit it directly, so a key pressed right after typing never works on the text before it.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
 private fun YamlTextField(
-    highlightedValue: TextFieldValue,
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
+    field: TextFieldState,
+    highlighting: OutputTransformation,
     ac: YamlAutoCompleteState,
     suggestions: List<CompletionItem>,
     completionsAvailable: Boolean,
     accept: (CompletionItem) -> Unit,
 ) {
     BasicTextField(
-        value = highlightedValue,
-        onValueChange = { newVal ->
-            // A space-based shortcut can also arrive through the text-input path, which the key
-            // handler never sees; drop that one space instead of letting it into the document.
-            val stray = ac.swallowShortcutSpace && CodeEditing.isStraySpaceInsertion(
-                current = value.text,
-                caret = value.selection.start,
-                candidate = newVal.text,
-            )
-            ac.swallowShortcutSpace = false
-            if (!stray) {
-                onValueChange(
-                    TextFieldValue(
-                        text = newVal.text,
-                        selection = newVal.selection,
-                        composition = newVal.composition,
-                    ),
+        state = field,
+        // A space-based shortcut can also arrive through the text-input path, which the key
+        // handler never sees; drop that one space instead of letting it into the document.
+        inputTransformation = remember(ac) {
+            InputTransformation {
+                val stray = ac.swallowShortcutSpace && CodeEditing.isStraySpaceInsertion(
+                    current = originalText.toString(),
+                    caret = originalSelection.start,
+                    candidate = asCharSequence().toString(),
                 )
+                ac.swallowShortcutSpace = false
+                if (stray) revertAllChanges()
             }
         },
-        onTextLayout = { result ->
-            val cursor = value.selection.start.coerceIn(0, value.text.length.coerceAtLeast(0))
-            val _ = runCatching { ac.cursorRect = result.getCursorRect(cursor) }
+        outputTransformation = highlighting,
+        onTextLayout = { getResult ->
+            val result = getResult()
+            if (result != null) {
+                val cursor = field.selection.start.coerceIn(0, field.text.length)
+                val _ = runCatching { ac.cursorRect = result.getCursorRect(cursor) }
+            }
         },
         modifier = Modifier
             .fillMaxWidth()
@@ -229,8 +232,8 @@ private fun YamlTextField(
                 handleYamlKey(
                     event = event,
                     ac = ac,
-                    value = value,
-                    onValueChange = onValueChange,
+                    value = field.currentValue(),
+                    onValueChange = { edited -> field.setValue(value = edited) },
                     suggestions = suggestions,
                     completionsAvailable = completionsAvailable,
                     accept = accept,

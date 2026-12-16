@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,6 +23,7 @@ import ui.BorderColor
 import ui.PrimaryBlue
 import ui.TextPrimary
 import ui.TextSecondary
+import ui.components.text.rememberTextFieldStateOf
 import ui.theme.WorkbenchType
 import ui.theme.dimens.ControlDimens
 
@@ -47,12 +49,12 @@ fun PlainTextField(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS)
+    val state = rememberTextFieldStateOf(value = value, onValueChange = onValueChange)
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = state,
         enabled = enabled,
         readOnly = readOnly,
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         textStyle = WorkbenchType.input.copy(color = TextPrimary),
         cursorBrush = SolidColor(value = PrimaryBlue),
         interactionSource = interaction,
@@ -69,9 +71,9 @@ fun PlainTextField(
                 horizontal = ControlDimens.CONTROL_PADDING_H + ControlDimens.BORDER,
                 vertical = ControlDimens.CONTROL_PADDING_V + ControlDimens.BORDER,
             ),
-        decorationBox = { innerTextField ->
+        decorator = { innerTextField ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) {
+                if (state.text.isEmpty()) {
                     Text(text = placeholder, style = WorkbenchType.input, color = TextSecondary, maxLines = 1)
                 }
                 innerTextField()

@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -106,7 +105,7 @@ class ChipsTest {
     fun `a cap shows its text uppercase in the cap style and the secondary text colour`() {
         runChips(dark = false) {
             val layouts = mutableListOf<TextLayoutResult>()
-            onNodeWithText(text = "EARLIER VARIABLES").fetchSemanticsNode()
+            val _ = onNodeWithText(text = "EARLIER VARIABLES").fetchSemanticsNode()
                 .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
             val style = layouts.single().layoutInput.style
 

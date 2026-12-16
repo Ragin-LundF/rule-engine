@@ -90,7 +90,9 @@ class WorkbenchNavigatorTest {
                     hasAnyAncestor(matcher = hasTestTag(testTag = WorkspaceLayout.WORKSPACE_TAG)),
             )[0].performScrollTo().performClick()
             waitForIdle()
-            outline().performSemanticsAction(key = SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, SCROLL_PX) }
+            outline().performSemanticsAction(key = SemanticsActions.ScrollBy) { scrollBy ->
+                val _ = scrollBy(0f, SCROLL_PX)
+            }
             waitForIdle()
             val scrolled = outlineScroll()
             assertTrue(actual = scrolled > 0f, message = "the rule does not scroll, so the test would prove nothing")

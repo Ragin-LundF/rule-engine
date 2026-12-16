@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +21,7 @@ import kotlinx.coroutines.delay
 import ui.TextSecondary
 import ui.components.SectionTitle
 import ui.components.ToolbarButton
+import ui.editor.PlainYamlField
 import ui.editor.YamlEditorPane
 import ui.manifest.canvas.ManifestCanvas
 import ui.manifest.model.ManifestEditorState
@@ -76,12 +76,7 @@ fun ManifestEditorPanel(
         onValueChange: (TextFieldValue) -> Unit,
         modifier: Modifier,
     ) -> Unit = { value, onValueChange, fieldModifier ->
-        OutlinedTextField(
-            value = value.text,
-            onValueChange = { text -> onValueChange(TextFieldValue(text = text)) },
-            modifier = fieldModifier,
-            textStyle = MaterialTheme.typography.body2,
-        )
+        PlainYamlField(value = value, onValueChange = onValueChange, modifier = fieldModifier)
     },
 ) {
     var yamlText by remember { mutableStateOf(toYaml(state)) }

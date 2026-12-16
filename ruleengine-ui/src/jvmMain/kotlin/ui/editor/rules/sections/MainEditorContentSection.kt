@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +63,11 @@ import ui.TextMuted
 import ui.TextPrimary
 import ui.autocompletion.AutoCompleteDropdown
 import ui.autocompletion.buildContextualCompletions
+import ui.autocompletion.model.CompletionItem
+import ui.components.text.currentValue
+import ui.components.text.highlightedBy
+import ui.components.text.rememberTextFieldStateOf
+import ui.components.text.setValue
 import ui.dock.ResizeGrip
 import ui.dock.lineStartsOf
 import ui.dock.measureNumbers
@@ -137,10 +143,7 @@ fun ColumnScope.MainEditorContentSection(
         runCatching { Parser(input = ruleValue.text).parseRules() }.getOrElse { emptyList() }
     }
 
-    // ── Syntax-highlighted display value ──────────────────────────────────────
-    // The final TextFieldValue is NOT wrapped in remember so its selection always reflects the
-    // current cursor position — this fixes arrow-key navigation (stale-selection bug).
-    //
+    // ── Syntax highlighting ───────────────────────────────────────────────────
     // `isDark` is a key, not incidental: the colours annotateRule bakes in come from the palette,
     // and a snapshot read inside a remember block does not invalidate that block. Without the key
     // the spans keep the palette that was active when the text last changed, so switching theme
@@ -152,25 +155,35 @@ fun ColumnScope.MainEditorContentSection(
     val underlined = remember(diagnosticsList, openFile) {
         diagnosticsList.filter { diagnostic -> diagnostic.isAbout(openFile = openFile) }
     }
-    val annotatedRule = remember(
-        ruleValue.text,
-        parsedSchema,
-        parsedActionSchema,
-        underlined,
-        ThemeController.isDark,
-    ) {
-        annotateRule(
-            text = ruleValue.text,
-            schema = parsedSchema,
-            actions = parsedActionSchema,
-            diagnostics = underlined
-        )
+    // The text is not a key: the field reruns the transformation on every edit itself.
+    val highlighting = remember(parsedSchema, parsedActionSchema, underlined, ThemeController.isDark) {
+        highlightedBy { text ->
+            annotateRule(text = text, schema = parsedSchema, actions = parsedActionSchema, diagnostics = underlined)
+        }
     }
-    val highlightedValue = TextFieldValue(
-        annotatedString = annotatedRule,
-        selection = ruleValue.selection,
-        composition = ruleValue.composition,
-    )
+    val field = rememberTextFieldStateOf(value = ruleValue) { edited ->
+        // Any edit or caret move ends the shortcut's window for a stray space, as the text-input path's did.
+        state.swallowShortcutSpace.value = false
+        ruleValue = edited
+    }
+
+    // The editor's own edits go straight into the field, so a key pressed right after typing never works on
+    // the text before it; they reach ruleValue from there like typing does.
+    fun applyEdit(text: String, cursor: Int) {
+        field.setValue(value = TextFieldValue(text = text, selection = TextRange(index = cursor)))
+    }
+
+    fun acceptSuggestion(item: CompletionItem) {
+        val current = field.currentValue()
+        val edit = CodeEditing.applySuggestion(
+            text = current.text,
+            wordStart = state.autoCompleteWordStart.value,
+            cursor = current.selection.start,
+            insertText = item.insertText,
+        )
+        applyEdit(text = edit.text, cursor = edit.cursor)
+        showAutoComplete = false
+    }
 
     // Variables the open buffer publishes, with the clause that writes each one. Derived from the text
     // rather than from the saved entry so a `set` clause is offered as soon as it is typed, before the
@@ -339,46 +352,16 @@ fun ColumnScope.MainEditorContentSection(
                         .verticalScroll(editorScrollState),
                 ) {
                     BasicTextField(
-                        value = highlightedValue,
-                        onValueChange = { newVal ->
-                            // A space-based shortcut can also arrive as text input, which the key
-                            // handler never sees; drop that one space rather than let it through.
-                            val stray = state.swallowShortcutSpace.value && CodeEditing.isStraySpaceInsertion(
-                                current = ruleValue.text,
-                                caret = ruleValue.selection.start,
-                                candidate = newVal.text,
-                            )
-                            state.swallowShortcutSpace.value = false
-                            if (stray) return@BasicTextField
-
-                            val isNewChar = newVal.text.length == ruleValue.text.length + 1
-                            val cursorPos = newVal.selection.start
-                            // Auto-dedent `}` when typed on an otherwise-whitespace line.
-                            if (isNewChar && cursorPos > 0 &&
-                                newVal.text.getOrNull(index = cursorPos - 1) == '}'
-                            ) {
-                                val (dedentedText, removed) = autoClosingBraceDedent(
-                                    text = newVal.text, bracePos = cursorPos - 1,
-                                )
-                                ruleValue = TextFieldValue(
-                                    text = dedentedText,
-                                    selection = TextRange(
-                                        index = (cursorPos - removed).coerceAtLeast(
-                                            minimumValue = 0
-                                        )
-                                    ),
-                                    composition = newVal.composition,
-                                )
-                            } else {
-                                ruleValue =
-                                    TextFieldValue(newVal.text, newVal.selection, newVal.composition)
+                        state = field,
+                        inputTransformation = remember(state) { ruleInputTransformation(state = state) },
+                        outputTransformation = highlighting,
+                        onTextLayout = { getResult ->
+                            val result = getResult()
+                            if (result != null) {
+                                textLayoutResult = result
+                                val cursor = field.selection.start.coerceIn(0, field.text.length)
+                                val _ = runCatching { cursorRect = result.getCursorRect(offset = cursor) }
                             }
-                        },
-                        onTextLayout = { result ->
-                            textLayoutResult = result
-                            val cursor = ruleValue.selection.start
-                                .coerceIn(0, ruleValue.text.length.coerceAtLeast(minimumValue = 0))
-                            val _ = runCatching { cursorRect = result.getCursorRect(offset = cursor) }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -390,7 +373,7 @@ fun ColumnScope.MainEditorContentSection(
                                 isFocused = { editorFocused },
                                 offsetAt = { position -> textLayoutResult?.getOffsetForPosition(position = position) },
                                 onCaret = { offset ->
-                                    ruleValue = ruleValue.copy(selection = TextRange(index = offset))
+                                    field.edit { selection = TextRange(index = offset.coerceIn(0, length)) }
                                     focusAtCaret = offset
                                 },
                             )
@@ -435,45 +418,42 @@ fun ColumnScope.MainEditorContentSection(
 
                                     event.key == Key.Tab && showAutoComplete &&
                                             filteredSuggestions.isNotEmpty() -> {
-                                        state.acceptSuggestion(item = filteredSuggestions[autoCompleteIndex])
+                                        acceptSuggestion(item = filteredSuggestions[autoCompleteIndex])
                                         true
                                     }
 
                                     // ── Enter: smart DSL indentation ──────────────────────
                                     event.key == Key.Enter -> {
                                         if (showAutoComplete) showAutoComplete = false
+                                        val current = field.currentValue()
                                         val edit = CodeEditing.breakLine(
-                                            text = ruleValue.text,
-                                            selectionStart = ruleValue.selection.start,
-                                            selectionEnd = ruleValue.selection.end,
+                                            text = current.text,
+                                            selectionStart = current.selection.start,
+                                            selectionEnd = current.selection.end,
                                             indentUnit = DSL_INDENT,
                                             opensBlock = { line -> dslLineOpensBlock(trimmedLine = line) },
                                         )
-                                        ruleValue = TextFieldValue(
-                                            edit.text,
-                                            selection = TextRange(index = edit.cursor),
-                                        )
+                                        applyEdit(text = edit.text, cursor = edit.cursor)
                                         true
                                     }
                                     // ── Tab: indent / dedent ──────────────────────────
                                     event.key == Key.Tab -> {
+                                        val current = field.currentValue()
                                         val edit = if (event.isShiftPressed) {
                                             CodeEditing.dedent(
-                                                text = ruleValue.text,
-                                                selectionStart = ruleValue.selection.start,
+                                                text = current.text,
+                                                selectionStart = current.selection.start,
                                                 indentUnit = DSL_INDENT,
                                             )
                                         } else {
                                             CodeEditing.indent(
-                                                text = ruleValue.text,
-                                                selectionStart = ruleValue.selection.start,
-                                                selectionEnd = ruleValue.selection.end,
+                                                text = current.text,
+                                                selectionStart = current.selection.start,
+                                                selectionEnd = current.selection.end,
                                                 indentUnit = DSL_INDENT,
                                             )
                                         }
-                                        edit?.let {
-                                            ruleValue = TextFieldValue(it.text, TextRange(index = it.cursor))
-                                        }
+                                        if (edit != null) applyEdit(text = edit.text, cursor = edit.cursor)
                                         true
                                     }
 
@@ -487,7 +467,7 @@ fun ColumnScope.MainEditorContentSection(
             }
 
             // ── Placeholder (when editor is empty) ─────────────────────
-            if (ruleValue.text.isEmpty()) {
+            if (field.text.isEmpty()) {
                 Text(
                     text = """
                         # Write your rules here…
@@ -517,7 +497,7 @@ fun ColumnScope.MainEditorContentSection(
                     modifier = Modifier.offset(x = xPos, y = yPos),
                     suggestions = filteredSuggestions,
                     selectedIndex = autoCompleteIndex,
-                    onSelect = { state.acceptSuggestion(item = it) },
+                    onSelect = { item -> acceptSuggestion(item = item) },
                 )
             }
         }
@@ -533,6 +513,37 @@ fun ColumnScope.MainEditorContentSection(
             onReset = { editorHeight = defaultEditorHeight },
         )
     } // end CODE view
+}
+
+/**
+ * How typed text is reshaped before it reaches the field.
+ *
+ * A space-based shortcut can also arrive as text input, which the key handler never sees: that one space is
+ * dropped. A `}` typed on an otherwise blank line is dedented to its block.
+ */
+private fun ruleInputTransformation(state: RuleEditorState): InputTransformation {
+    return InputTransformation {
+        val typed = asCharSequence().toString()
+        val stray = state.swallowShortcutSpace.value && CodeEditing.isStraySpaceInsertion(
+            current = originalText.toString(),
+            caret = originalSelection.start,
+            candidate = typed,
+        )
+        state.swallowShortcutSpace.value = false
+        if (stray) {
+            revertAllChanges()
+            return@InputTransformation
+        }
+        val cursor = selection.start
+        val isNewChar = typed.length == originalText.length + 1
+        if (isNewChar && cursor > 0 && typed[cursor - 1] == '}') {
+            val (dedented, removed) = autoClosingBraceDedent(text = typed, bracePos = cursor - 1)
+            if (removed > 0) {
+                replace(start = 0, end = length, text = dedented)
+                selection = TextRange(index = (cursor - removed).coerceAtLeast(minimumValue = 0))
+            }
+        }
+    }
 }
 
 /** What the find field says: where the selected match stands, how many there are, or that there is none. */
