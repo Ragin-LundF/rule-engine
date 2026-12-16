@@ -18,6 +18,8 @@ data class RibbonCard(
     val reads: List<String>,
     /** Variables this rule assigns, in declaration order, without the `$`. */
     val sets: List<String>,
+    /** The [reads] this rule resolves itself (set before reading, or its own `add`), so need no earlier producer. */
+    val ownResolvedReads: List<String> = emptyList(),
     /** True when any branch of this rule ends the run, so nothing after it is evaluated. */
     val halts: Boolean,
     /** True when the Builder cannot render this rule and the board can only name it. */

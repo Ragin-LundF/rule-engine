@@ -1,27 +1,17 @@
 package ui.samples
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.AlertDialog
-import androidx.compose.material.Button
-import androidx.compose.material.ButtonDefaults
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,10 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import ui.AccentCyan
 import ui.AccentCyanSoft
 import ui.AccentGreen
@@ -41,209 +32,177 @@ import ui.AccentOrange
 import ui.AccentOrangeSoft
 import ui.AccentPurple
 import ui.AccentPurpleSoft
-import ui.BgElevated
-import ui.BgHover
-import ui.BorderColor
-import ui.PrimaryBlue
-import ui.PrimaryGlow
-import ui.TextMuted
 import ui.TextPrimary
 import ui.TextSecondary
+import ui.components.AccentTag
+import ui.components.AccentTile
+import ui.components.CanvasHeading
+import ui.components.ConfirmDialog
+import ui.components.InfoChip
+import ui.components.PanelCard
+import ui.components.SecondaryButton
+import ui.components.TinyButton
+import ui.components.icons.WorkbenchIcons
 import ui.samples.model.SampleCategory
 import ui.samples.model.SampleDescriptor
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+import ui.workbench.workspace.canvasPadding
 
+/**
+ * The Samples area (C-35): the bundled sample projects as cards, and a read-only look into one of them.
+ *
+ * Loading a sample replaces the schema, the actions and every rule, so it is always asked first and
+ * Cancel leaves the editor exactly as it was. Browsing never touches the editor.
+ */
 @Composable
 fun SampleGalleryScreen(
     onSampleSelected: (SampleDescriptor) -> Unit,
+    onReturnToWorkspace: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var pendingDescriptor by remember { mutableStateOf<SampleDescriptor?>(null) }
+    var pendingDescriptor by remember { mutableStateOf<SampleDescriptor?>(value = null) }
+    var browsedDescriptor by remember { mutableStateOf<SampleDescriptor?>(value = null) }
 
-    Column(modifier = modifier.fillMaxSize().padding(all = 16.dp)) {
-        Text(
-            text = "Sample Rule Sets",
-            style = MaterialTheme.typography.h6,
-            color = TextPrimary,
+    val browsed = browsedDescriptor
+    if (browsed == null) {
+        SampleCards(
+            onLoad = { descriptor -> pendingDescriptor = descriptor },
+            onBrowse = { descriptor -> browsedDescriptor = descriptor },
+            modifier = modifier,
         )
-        Spacer(modifier = Modifier.height(height = 4.dp))
-        Text(
-            text = "Select a sample to load it into the editor — schema, actions, and rules included.",
-            style = MaterialTheme.typography.body2,
-            color = TextSecondary,
+    } else {
+        SampleBrowseView(
+            descriptor = browsed,
+            onBack = { browsedDescriptor = null },
+            onReturnToWorkspace = onReturnToWorkspace,
+            modifier = modifier,
         )
-        Spacer(modifier = Modifier.height(height = 16.dp))
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(count = 2),
-            contentPadding = PaddingValues(all = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(space = 12.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            items(SampleRegistry.all) { descriptor ->
-                SampleCard(
-                    descriptor = descriptor,
-                    onLoad = { pendingDescriptor = descriptor },
-                )
-            }
-        }
     }
 
     pendingDescriptor?.let { descriptor ->
-        ConfirmLoadSampleDialog(
-            descriptor = descriptor,
-            onDismiss = { pendingDescriptor = null },
+        ConfirmDialog(
+            title = "Load \"${descriptor.name}\"?",
+            message = "This replaces your current schema, actions and rules, including edits you have not saved.",
+            confirmLabel = "Load Sample",
             onConfirm = {
                 pendingDescriptor = null
                 onSampleSelected(descriptor)
             },
+            onDismiss = { pendingDescriptor = null },
         )
     }
 }
 
-/**
- * Asked before loading, because loading a sample replaces everything currently in the editor and
- * there is no undo across all three documents.
- */
-@Suppress("FunctionNaming")
 @Composable
-private fun ConfirmLoadSampleDialog(
-    descriptor: SampleDescriptor,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+private fun SampleCards(
+    onLoad: (SampleDescriptor) -> Unit,
+    onBrowse: (SampleDescriptor) -> Unit,
+    modifier: Modifier,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Load \"${descriptor.name}\"?",
-                style = MaterialTheme.typography.subtitle1,
-            )
-        },
-        text = {
-            Text(
-                text = "This will replace your current schema, actions, and rules.",
-                style = MaterialTheme.typography.body2,
-                color = TextSecondary,
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(backgroundColor = PrimaryBlue),
-            ) {
-                Text(text = "Load Sample", color = TextPrimary)
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = CanvasDimens.CARDS_MIN_WIDTH),
+        contentPadding = canvasPadding(),
+        verticalArrangement = Arrangement.spacedBy(space = CanvasDimens.CARDS_GAP),
+        horizontalArrangement = Arrangement.spacedBy(space = CanvasDimens.CARDS_GAP),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        item(span = { GridItemSpan(currentLineSpan = maxLineSpan) }) {
+            Column {
+                CanvasHeading(
+                    title = "Sample projects",
+                    summary = "Browse the bundled files without touching your edits, or load a sample " +
+                        "to replace the project in the editor.",
+                )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = "Cancel", color = TextSecondary)
-            }
-        },
-        backgroundColor = BgElevated,
-        shape = MaterialTheme.shapes.medium,
-    )
+        }
+        items(SampleRegistry.all) { descriptor ->
+            SampleCard(
+                descriptor = descriptor,
+                onLoad = { onLoad(descriptor) },
+                onBrowse = { onBrowse(descriptor) },
+            )
+        }
+    }
 }
 
 @Composable
 private fun SampleCard(
     descriptor: SampleDescriptor,
     onLoad: () -> Unit,
+    onBrowse: () -> Unit,
 ) {
-    val (categoryColor, categoryBg) = descriptor.category.colors()
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 12.dp))
-            .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 12.dp))
-            .background(color = BgElevated)
-            .padding(all = 16.dp),
+    PanelCard(
+        padded = true,
+        accent = descriptor.category.colors().first,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            CategoryChip(label = descriptor.category.label, color = categoryColor, background = categoryBg)
-            Spacer(modifier = Modifier.weight(weight = 1f))
-            RuleCountBadge(count = descriptor.ruleCount)
-        }
-
-        Spacer(modifier = Modifier.height(height = 10.dp))
-
-        Text(
-            text = descriptor.name,
-            style = MaterialTheme.typography.subtitle1,
-            color = TextPrimary,
-        )
-
-        Spacer(modifier = Modifier.height(height = 4.dp))
-
-        Text(
-            text = descriptor.description,
-            style = MaterialTheme.typography.body2,
-            color = TextSecondary,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.height(height = 54.dp),
-        )
-
-        Spacer(modifier = Modifier.height(height = 12.dp))
-
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Button(
-                onClick = onLoad,
-                colors = ButtonDefaults.buttonColors(
-                    backgroundColor = PrimaryGlow,
-                    contentColor = PrimaryBlue,
-                ),
-                elevation = ButtonDefaults.elevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-                shape = MaterialTheme.shapes.small,
+        Column(verticalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP)) {
+            SampleCardHeader(descriptor = descriptor)
+            // Fixed line counts give every card the same height, so the grid reads as rows, not a scatter.
+            Text(
+                text = descriptor.name,
+                style = WorkbenchType.h2,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = descriptor.description,
+                style = WorkbenchType.body,
+                color = TextSecondary,
+                minLines = DESCRIPTION_LINES,
+                maxLines = DESCRIPTION_LINES,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(height = ControlDimens.CONTROL_GAP))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "Load Sample", style = MaterialTheme.typography.button, color = PrimaryBlue)
+                TinyButton(
+                    text = "Browse files →",
+                    onClick = onBrowse,
+                    modifier = Modifier.semantics { contentDescription = "Browse files of ${descriptor.name}" },
+                )
+                SecondaryButton(
+                    text = "Load Sample",
+                    onClick = onLoad,
+                    modifier = Modifier.semantics { contentDescription = "Load Sample ${descriptor.name}" },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CategoryChip(label: String, color: Color, background: Color) {
-    Box(
-        modifier = Modifier
-            .clip(shape = RoundedCornerShape(size = 6.dp))
-            .background(color = background)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+private fun SampleCardHeader(descriptor: SampleDescriptor) {
+    val (accent, accentSoft) = descriptor.category.colors()
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = MaterialTheme.typography.caption, color = color)
+        AccentTile(icon = WorkbenchIcons.Samples, color = accent, soft = accentSoft)
+        AccentTag(text = descriptor.category.label, color = accent, soft = accentSoft)
+        Spacer(modifier = Modifier.weight(weight = 1f))
+        InfoChip(label = ruleFilesLabel(count = descriptor.ruleCount))
     }
 }
 
-@Composable
-private fun RuleCountBadge(count: Int) {
-    Box(
-        modifier = Modifier
-            .clip(shape = RoundedCornerShape(size = 6.dp))
-            .background(color = BgHover)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    ) {
-        Text(
-            text = "$count rule${if (count != 1) "s" else ""}",
-            style = MaterialTheme.typography.caption,
-            color = TextMuted,
-        )
+/** Accent and its soft background per category: the colour tells the cards apart at a glance; the label says it. */
+internal fun SampleCategory.colors(): Pair<Color, Color> {
+    return when (this) {
+        SampleCategory.FINANCE -> AccentGreen to AccentGreenSoft
+        SampleCategory.COMPLIANCE, SampleCategory.SECURITY -> AccentPurple to AccentPurpleSoft
+        SampleCategory.LOGGING, SampleCategory.SUPPORT -> AccentOrange to AccentOrangeSoft
+        SampleCategory.ECOMMERCE, SampleCategory.LOGISTICS -> AccentCyan to AccentCyanSoft
     }
 }
 
-private fun SampleCategory.colors(): Pair<Color, Color> = when (this) {
-    SampleCategory.FINANCE -> PrimaryBlue to PrimaryGlow
-    // Shares the security palette: compliance and access control are the same kind of gatekeeping to a
-    // reader scanning the gallery, and a sixth accent would only add a colour nothing else uses.
-    SampleCategory.COMPLIANCE -> AccentPurple to AccentPurpleSoft
-    SampleCategory.LOGGING -> AccentOrange to AccentOrangeSoft
-    SampleCategory.ECOMMERCE -> AccentGreen to AccentGreenSoft
-    SampleCategory.SECURITY -> AccentPurple to AccentPurpleSoft
-    SampleCategory.LOGISTICS -> AccentCyan to AccentCyanSoft
-    // Shares the logging palette: both are streams of incoming messages being sorted, and the
-    // gallery has no accent left that is not already carrying a meaning.
-    SampleCategory.SUPPORT -> AccentOrange to AccentOrangeSoft
+private const val DESCRIPTION_LINES = 3
+
+private fun ruleFilesLabel(count: Int): String {
+    return if (count == 1) "1 rule file" else "$count rule files"
 }

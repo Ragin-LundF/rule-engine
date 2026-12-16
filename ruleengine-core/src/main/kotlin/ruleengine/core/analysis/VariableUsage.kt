@@ -83,6 +83,41 @@ object VariableUsage {
     }
 
     /**
+     * The subset of [readsOf] that [rule] always assigns itself before reading.
+     *
+     * Follows `RuleEngine`: the condition runs first, then the chosen branch's clauses in source order,
+     * then its actions — so a clause or action sees what an earlier clause of the *same branch* set.
+     * A name read in the condition, before its own write, or in a branch that does not write it is
+     * not included: its value has to come from an earlier rule.
+     *
+     * An `add` name is the exception, matching `VariableScopeValidator`: it is in scope from the start
+     * of its own rule, because a missing list reads as empty (so `not $topics contains x` guards the
+     * first `add`).
+     */
+    fun ownResolvedReadsOf(rule: RuleAst): Set<String> {
+        val readsBeforeOwnWrite = readsOfExpression(expr = rule.condition).toMutableSet()
+        val branches = listOf(
+            rule.assignments to rule.actions,
+            rule.elseAssignments to rule.elseActions,
+            rule.notExistsAssignments to rule.notExistsActions,
+        )
+        for ((assignments, actions) in branches) {
+            val written = mutableSetOf<String>()
+            for (assignment in assignments) {
+                readsOfValue(expr = assignment.expression).filterTo(destination = readsBeforeOwnWrite) { name ->
+                    name !in written
+                }
+                written += assignment.name
+            }
+            readsOfActions(actions = actions).filterTo(destination = readsBeforeOwnWrite) { name -> name !in written }
+        }
+        val accumulators = (rule.assignments + rule.elseAssignments + rule.notExistsAssignments)
+            .filter { assignment -> assignment.kind == AssignmentKindAst.ADD }
+            .mapTo(destination = mutableSetOf()) { assignment -> assignment.name }
+        return readsOf(rule = rule) - (readsBeforeOwnWrite - accumulators)
+    }
+
+    /**
      * Variables [rule] publishes through its `set` clauses, in source order, `then` branch first.
      *
      * A name set by more than one branch appears once: whichever branch runs, the variable is published.

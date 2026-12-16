@@ -8,10 +8,10 @@ package ui.components.header.model
  * nothing at all.
  */
 data class BindingSpec(
-    /** The kind of binding, shown as a quiet key before the value — "FILE", "ENTRY". */
-    val label: String,
-    /** The binding itself: a file name, an entry id. Truncated before the bar is. */
-    val value: String,
+    /** The bound file's project-relative path, shown compact with the full path as tooltip; null = unbound. */
+    val path: String?,
+    /** The other files [path] could be confused with: a shared basename gets its parent folder. */
+    val siblings: List<String> = emptyList(),
     val badge: BindingBadge? = null,
     val items: List<BindingMenuItem> = emptyList(),
 )

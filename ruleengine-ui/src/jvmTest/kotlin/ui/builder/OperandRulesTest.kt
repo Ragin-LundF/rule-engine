@@ -1,10 +1,17 @@
 package ui.builder
 
+import ruleengine.compiler.Validator
+import ruleengine.dsl.parser.Parser
+import ruleengine.schema.ActionSchemaLoader
+import ruleengine.schema.FieldSchemaLoader
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathStep
+import ui.builder.model.LiteralKind
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.catalog.CatalogFieldInfo
 import ui.builder.model.fieldOperand
+import ui.builder.model.filter
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -119,7 +126,7 @@ class OperandRulesTest {
     private val listVariable = BuilderOperand.FieldRef(
         path = listOf(BuilderPathStep(name = "\$topics")),
     )
-    private val literal = BuilderOperand.Literal(text = "billing", numeric = false)
+    private val literal = BuilderOperand.Literal(text = "billing")
     private val variableFields = BuilderCatalog.of(
         fields = listOf(
             CatalogFieldInfo(id = "\$topics", type = OperatorOptions.LIST_VARIABLE_TYPE),
@@ -179,7 +186,7 @@ class OperandRulesTest {
     @Test
     fun `a boolean row does not offer ignoreCase`() {
         val predicate = BuilderOperand.Call(function = "every", args = listOf(fieldOperand(name = "orders")))
-        val booleanLiteral = BuilderOperand.Literal(text = "true", numeric = false)
+        val booleanLiteral = BuilderOperand.Literal(text = "true")
 
         assertFalse(
             actual = OperandRules.supportsIgnoreCase(
@@ -204,7 +211,7 @@ class OperandRulesTest {
             expected = OperatorOptions.COMPARISON_NUMERIC,
             actual = OperandRules.operatorsFor(
                 left = call,
-                right = BuilderOperand.Literal(text = "90", numeric = true),
+                right = BuilderOperand.Literal(text = "90", kind = LiteralKind.NUMBER),
                 fields = fields,
             ),
         )
@@ -227,7 +234,7 @@ class OperandRulesTest {
 
     @Test
     fun `the function kind is offered beside the aggregate kind`() {
-        val numeric = BuilderOperand.Literal(text = "10", numeric = true)
+        val numeric = BuilderOperand.Literal(text = "10", kind = LiteralKind.NUMBER)
 
         val kinds = OperandRules.availableKinds(other = numeric, fields = fields)
 
@@ -269,7 +276,7 @@ class OperandRulesTest {
     fun `a default call is typed by its arguments`() {
         val numericDefault = BuilderOperand.Call(
             function = "default",
-            args = listOf(fieldOperand(name = "amount"), BuilderOperand.Literal(text = "0", numeric = true)),
+            args = listOf(fieldOperand(name = "amount"), BuilderOperand.Literal(text = "0", kind = LiteralKind.NUMBER)),
         )
         val booleanDefault = BuilderOperand.Call(
             function = "default",
@@ -289,5 +296,59 @@ class OperandRulesTest {
         )
 
         assertEquals(expected = emptyList(), actual = options)
+    }
+
+    @Test
+    fun `a literal read as text is neither numeric nor boolean, whatever it looks like`() {
+        val member = fieldOperand(name = "unknown")
+
+        listOf("100", "true").forEach { text ->
+            val read = BuilderOperand.Literal(text = text, kind = LiteralKind.TEXT)
+            val typed = BuilderOperand.Literal(text = text)
+            assertTrue(actual = OperandRules.supportsIgnoreCase(left = member, right = read, fields = fields))
+            assertFalse(actual = OperandRules.supportsIgnoreCase(left = member, right = typed, fields = fields))
+        }
+    }
+
+    @Test
+    fun `switching a filter to an operator without ignoreCase drops the flag`() {
+        val caseFree = filter(field = "code", operator = "==", value = "a").copy(ignoreCase = true)
+
+        assertTrue(actual = OperandRules.withFilterOperator(filter = caseFree, operator = "!=").ignoreCase)
+        assertFalse(actual = OperandRules.withFilterOperator(filter = caseFree, operator = ">").ignoreCase)
+        assertFalse(actual = OperandRules.withFilterOperator(filter = caseFree, operator = "in").ignoreCase)
+    }
+
+    /** Pins the filter toggle to the engine, which refuses `ignoreCase` on the named filter form. */
+    @Test
+    fun `a filter offers ignoreCase with exactly the operators the engine accepts it with`() {
+        val corpus = Path.of("src/jvmTest/resources/corpus")
+        val schema = FieldSchemaLoader.load(path = corpus.resolve("schema.yaml"))
+        val actions = ActionSchemaLoader.load(path = corpus.resolve("actions.yaml"))
+
+        OperatorOptions.FILTER_OPERATORS.forEach { operator ->
+            val value = if (operator == OperatorOptions.IN) "[\"a\"]" else "\"a\""
+            val rule = """
+                rule "r" {
+                  when
+                    count(orders[status $operator $value ignoreCase]) > 0
+                  then
+                    label "x"
+                }
+            """.trimIndent()
+            val diagnostics = Validator.validate(
+                asts = Parser(input = rule).parseRules(),
+                schema = schema,
+                actions = actions,
+            ).diagnostics
+            val rejected = diagnostics.any { diagnostic ->
+                diagnostic.message.contains(other = "'ignoreCase' modifier is not supported")
+            }
+            assertEquals(
+                expected = !OperandRules.filterSupportsIgnoreCase(operator = operator),
+                actual = rejected,
+                message = "operator $operator",
+            )
+        }
     }
 }

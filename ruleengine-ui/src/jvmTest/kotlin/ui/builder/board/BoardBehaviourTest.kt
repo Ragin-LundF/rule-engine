@@ -2,18 +2,25 @@ package ui.builder.board
 
 import ruleengine.core.domain.dto.RuleBranch
 import ruleengine.dsl.parser.Parser
+import ruleengine.manifest.ManifestLoader
 import ui.builder.BuilderToRuleDsl
 import ui.builder.RuleAstToBuilderMapper
 import ui.builder.board.model.DropTarget
 import ui.builder.board.ribbon.RibbonModel
 import ui.builder.board.ribbon.VariableFlow
+import ui.builder.board.ribbon.model.RibbonCard
+import ui.builder.board.ribbon.model.RibbonGroup
 import ui.builder.model.BuilderRule
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.mutable.MutableConditionNode
 import ui.builder.model.mutable.moveConditionInto
 import ui.builder.model.mutable.moveStatement
+import ui.builder.ruleId
+import ui.manifest.ManifestVariableFlow
 import ui.workbench.model.catalog.CatalogRule
 import ui.workbench.model.catalog.RuleTreeFile
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -366,11 +373,59 @@ class BoardBehaviourTest {
     }
 
     @Test
+    fun `the loan sample shows no orphan read where a rule reads its own earlier set`() {
+        val groups = sampleGroups(sample = "loan-decisioning")
+
+        // "affordability-basis" sets $monthlyDebtLoad and reads it in its next clause; that read is resolved.
+        assertEquals(expected = emptyMap(), actual = unresolvedByRule(groups = groups))
+    }
+
+    @Test
+    fun `the support-triage sample shows no orphan read on a guard of the rule's own add`() {
+        val groups = sampleGroups(sample = "support-triage")
+
+        // "billing-refund-request" is the first to read $topics, in a guard on its own `add`: a missing
+        // list reads as empty, so the guard holds and the engine accepts it.
+        assertEquals(expected = emptyMap(), actual = unresolvedByRule(groups = groups))
+        assertEquals(expected = emptyList(), actual = ManifestVariableFlow.unresolvedReads(groups = groups))
+    }
+
+    private fun sampleGroups(sample: String): List<RibbonGroup> {
+        val sampleDir = Path.of("src/commonMain/composeResources/files/samples/$sample")
+        val ruleFiles = ManifestLoader.load(path = sampleDir.resolve("manifest.yaml")).entries.single().rules
+        val rulesByFile = ruleFiles.associateWith { relativePath ->
+            Parser(input = Files.readString(sampleDir.resolve(relativePath))).parseRules()
+                .map { ast -> RuleAstToBuilderMapper.map(rule = ast) }
+        }
+        val files = ruleFiles.map { relativePath ->
+            RuleTreeFile(
+                relativePath = relativePath,
+                rules = rulesByFile.getValue(relativePath).map { rule -> CatalogRule(id = rule.ruleId()) },
+            )
+        }
+        return RibbonModel.groups(files = files, rules = rulesByFile.values.flatten())
+    }
+
+    private fun unresolvedByRule(groups: List<RibbonGroup>): Map<String, List<String>> {
+        return groups.flatMap { group -> group.cards }
+            .associate { card -> card.ruleId to VariableFlow.unresolvedReads(card = card, groups = groups) }
+            .filterValues { reads -> reads.isNotEmpty() }
+    }
+
+    @Test
     fun `a rule the builder cannot render still gets a card`() {
         val files = listOf(
             RuleTreeFile(relativePath = "r.rules", rules = listOf(CatalogRule(id = "opaque"))),
         )
-        val rules = listOf(BuilderRule.Unsupported(id = "opaque", reason = "unsupported syntax"))
+        val rules = listOf(
+            BuilderRule.Unsupported(
+                id = "opaque",
+                reason = "unsupported syntax",
+                reads = listOf("limit"),
+                writes = listOf("result"),
+                ownResolvedReads = emptyList(),
+            ),
+        )
 
         val card = RibbonModel.groups(files = files, rules = rules).single().cards.single()
 
@@ -378,25 +433,54 @@ class BoardBehaviourTest {
         assertEquals(expected = "opaque", actual = card.ruleId)
         assertEquals(expected = 1, actual = card.ordinal)
         assertTrue(actual = card.locked)
+        assertEquals(expected = listOf("limit"), actual = card.reads)
+        assertEquals(expected = listOf("result"), actual = card.sets)
     }
 
     @Test
     fun `a variable read deep inside an expression still counts as a read`() {
-        val dsl = """
-            rule "deep" {
-              when
-                abs(${'$'}budget - sum(invoices.amount)) > 10
-              then
-                flag "hit"
-            }
-        """.trimIndent()
-        val rule = RuleAstToBuilderMapper.map(rule = Parser(input = dsl).parseRules().single())
-        assertTrue(actual = rule is BuilderRule.Supported)
+        val card = singleCardOf(
+            dsl = """
+                rule "deep" {
+                  when
+                    abs(${'$'}budget - sum(invoices.amount)) > 10
+                  then
+                    flag "hit"
+                }
+            """.trimIndent(),
+        )
 
         assertEquals(
             expected = listOf("budget"),
-            actual = RibbonModel.readsOf(rule = rule),
+            actual = card.reads,
             message = "a variable at any depth reaches the rule, so the ribbon must show it",
         )
+    }
+
+    @Test
+    fun `reads inside a filter, a set value and an action argument all reach the card`() {
+        val card = singleCardOf(
+            dsl = """
+                rule "everywhere" {
+                  when
+                    count(orders[qty >= ${'$'}minQty]) > 0
+                  then
+                    set total = ${'$'}base + 1
+                    add ${'$'}label to outcomes
+                    flag ${'$'}msg
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(expected = listOf("minQty", "base", "label", "msg"), actual = card.reads)
+        assertEquals(expected = listOf("total", "outcomes"), actual = card.sets)
+    }
+
+    private fun singleCardOf(dsl: String): RibbonCard {
+        val rule = RuleAstToBuilderMapper.map(rule = Parser(input = dsl).parseRules().single())
+        val files = listOf(
+            RuleTreeFile(relativePath = "r.rules", rules = listOf(CatalogRule(id = rule.ruleId()))),
+        )
+        return RibbonModel.groups(files = files, rules = listOf(rule)).single().cards.single()
     }
 }

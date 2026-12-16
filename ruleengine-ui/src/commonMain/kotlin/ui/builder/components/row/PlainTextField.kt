@@ -2,28 +2,35 @@ package ui.builder.components.row
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.unit.dp
-import ui.BgElevated
+import ui.BgSurface
 import ui.BorderColor
+import ui.PrimaryBlue
 import ui.TextPrimary
 import ui.TextSecondary
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
 
 /**
- * A compact single-line text field matching the height of the surrounding dropdowns.
+ * C-03 single-line input: `BgSurface`, 1 dp border, the control padding and radius, `WorkbenchType.input`.
  *
- * `OutlinedTextField` is too tall for these dense rows, so this is a minimal
- * `BasicTextField` in the same box styling as [DropdownSelector].
+ * Focus draws the 2 dp `PrimaryBlue` ring on every focus, not only the keyboard's: a browser shows
+ * `:focus-visible` on a text input clicked with the mouse too. [readOnly] keeps the text at full contrast and
+ * selectable; only a disabled field fades to `DISABLED_ALPHA`.
  */
 @Composable
 fun PlainTextField(
@@ -31,29 +38,41 @@ fun PlainTextField(
     placeholder: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    /** False for a schema the visual editor will not rewrite — see `SchemaEditorState.isReadOnly`. */
     enabled: Boolean = true,
+    /** True for a file the visual editor will not rewrite — see `SchemaEditorState.isReadOnly`. */
+    readOnly: Boolean = false,
+    /** `BgSurface`; the navigator's search field sits on `Bg`. */
+    background: Color = BgSurface,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
+        readOnly = readOnly,
         singleLine = true,
-        textStyle = MaterialTheme.typography.body2.copy(color = TextPrimary),
-        cursorBrush = SolidColor(value = TextPrimary),
+        textStyle = WorkbenchType.input.copy(color = TextPrimary),
+        cursorBrush = SolidColor(value = PrimaryBlue),
+        interactionSource = interaction,
         modifier = modifier
-            .clip(shape = RoundedCornerShape(size = 8.dp))
-            .background(color = BgElevated)
-            .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 8.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .alpha(alpha = if (enabled) 1f else ControlDimens.DISABLED_ALPHA)
+            .background(color = background, shape = shape)
+            .border(
+                width = if (focused) ControlDimens.FOCUS_RING else ControlDimens.BORDER,
+                color = if (focused) PrimaryBlue else BorderColor,
+                shape = shape,
+            )
+            // CSS sizes are border-box: the padding carries the 1 dp border, so focus never moves the text.
+            .padding(
+                horizontal = ControlDimens.CONTROL_PADDING_H + ControlDimens.BORDER,
+                vertical = ControlDimens.CONTROL_PADDING_V + ControlDimens.BORDER,
+            ),
         decorationBox = { innerTextField ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.body2,
-                        color = TextSecondary,
-                    )
+                    Text(text = placeholder, style = WorkbenchType.input, color = TextSecondary, maxLines = 1)
                 }
                 innerTextField()
             }

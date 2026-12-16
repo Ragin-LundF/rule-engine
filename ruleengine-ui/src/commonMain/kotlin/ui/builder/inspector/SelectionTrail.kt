@@ -1,34 +1,28 @@
 package ui.builder.inspector
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import ui.AccentCyan
-import ui.BgInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import ui.PrimaryBlue
 import ui.TextSecondary
+import ui.builder.OperandRules
 import ui.builder.OperandText
 import ui.builder.model.BuilderOperand
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.selection.SelectionStep
 import ui.builder.selection.SelectionResolver
 import ui.builder.selection.SelectionTarget
-import ui.components.TinyButton
+import ui.components.WorkbenchButton
+import ui.components.text.SeparatorWrappedText
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
 
 /**
  * The trail from the row down to whatever is being edited, and a way back up each level.
@@ -48,97 +42,63 @@ internal fun SelectionTrail(
     labelAt: (Int) -> String,
     onNavigate: (List<SelectionStep>) -> Unit,
 ) {
-    // A tinted band rather than loose controls on the panel background. The trail and the editor below
-    // it are different kinds of thing — one moves you, the other changes the rule — and a reader has to
-    // be able to tell at a glance which is which. Grouping the navigation onto its own surface says that
-    // before anything is read; the divider the caller adds underneath says where it ends.
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 8.dp))
-            .background(color = BgInput)
-            .padding(all = 8.dp),
+    // One line of links, like the context bar's trail (C-10). The way out comes first and is named after where
+    // it goes: "back" from four levels down in `abs(sum(a) - sum(b))` is ambiguous otherwise, and it stays in
+    // the same place at every depth. The current level is the `on` link at the end.
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "WHERE YOU ARE",
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-            color = TextSecondary,
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
-        // Its own row, above the trail, so it is in the same place at every depth. When it was just the
-        // leftmost crumb in a row of identical buttons it moved as the trail grew, and the *loudest*
-        // element was the current position — which is where you already are, not somewhere to go. The
-        // way out has to be the thing that stands out.
         if (steps.isNotEmpty()) {
-            BackButton(
-                label = if (steps.size == 1) anchorLabel else labelAt(steps.lastIndex - 1),
-                onClick = { onNavigate(steps.dropLast(n = 1)) },
-            )
+            val back = if (steps.size == 1) anchorLabel else labelAt(steps.lastIndex - 1)
+            TrailLink(text = "← back to $back", onClick = { onNavigate(steps.dropLast(n = 1)) })
+            TrailSeparator(text = "·")
         }
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 2.dp),
-        ) {
-            TinyButton(text = anchorLabel, onClick = { onNavigate(emptyList()) })
-            steps.forEachIndexed { index, _ ->
-                Text(
-                    text = "›",
-                    style = MaterialTheme.typography.caption,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                )
-                TinyButton(
-                    text = labelAt(index),
-                    primary = index == steps.lastIndex,
-                    onClick = { onNavigate(steps.take(n = index + 1)) },
-                )
-            }
+        TrailLink(text = anchorLabel, onClick = { onNavigate(emptyList()) })
+        steps.forEachIndexed { index, _ ->
+            TrailSeparator(text = "›")
+            TrailLink(
+                text = labelAt(index),
+                primary = index == steps.lastIndex,
+                onClick = { onNavigate(steps.take(n = index + 1)) },
+            )
         }
     }
 }
 
 /**
- * The way back up one level.
- *
- * Named after where it goes rather than just carrying an arrow, because "back" from four levels down in
- * `abs(sum(a) - sum(b))` is ambiguous otherwise — and the destination is the thing being looked for.
- *
- * Cyan rather than the trail's blue on purpose: blue marks the *current* position throughout the
- * Inspector, so reusing it here would put the action and the state in the same visual language. This is
- * the one control in the panel that leaves where you are, and it is filled rather than outlined so it
- * reads as a button and not as another crumb.
+ * A trail link: mirrors the [ui.components.TinyButton] setup (keep a style change there in sync here), but
+ * its label wraps between tokens, because a level can be a whole operand (`sum(ledger.sales.byMonth[…].net)`)
+ * and a one-line label would cut it off.
  */
 @Suppress("FunctionNaming")
 @Composable
-private fun BackButton(label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .padding(bottom = 8.dp)
-            .clip(shape = RoundedCornerShape(size = 6.dp))
-            .background(color = AccentCyan.copy(alpha = 0.16f))
-            .border(
-                width = 1.dp,
-                color = AccentCyan.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(size = 6.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
-    ) {
-        Text(
-            text = "←",
-            style = MaterialTheme.typography.body2.copy(fontWeight = FontWeight.Bold),
-            color = AccentCyan,
-        )
-        Text(
-            text = "back to $label",
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
-            color = AccentCyan,
-        )
+private fun TrailLink(text: String, onClick: () -> Unit, primary: Boolean = false) {
+    WorkbenchButton(
+        onClick = onClick,
+        modifier = Modifier,
+        restColor = PrimaryBlue,
+        bordered = false,
+        on = primary,
+        paddingH = ControlDimens.LINK_PADDING_H,
+        paddingV = ControlDimens.LINK_PADDING_V,
+    ) { color ->
+        SeparatorWrappedText(text = text, style = WorkbenchType.button, color = color)
     }
+}
+
+/** A separator between two links; not read out, the links say where they go. */
+@Suppress("FunctionNaming")
+@Composable
+private fun TrailSeparator(text: String) {
+    Text(
+        text = text,
+        style = WorkbenchType.small,
+        color = TextSecondary,
+        modifier = Modifier.clearAndSetSemantics {},
+    )
 }
 
 /**
@@ -285,6 +245,13 @@ private fun appendOperand(
             depth = depth,
             steps = steps,
         )
+
+        // One line and no children: nothing inside code-only text can be selected.
+        is BuilderOperand.Raw -> lines += OutlineLine(
+            label = "${OperandRules.OperandKind.CODE.badge} ${operand.dsl}",
+            depth = depth,
+            steps = steps,
+        )
     }
 }
 
@@ -299,6 +266,7 @@ internal fun stepLabel(step: SelectionStep, target: SelectionTarget?): String {
         is SelectionStep.Term -> "term ${step.index + 1}"
         is SelectionStep.Segment -> "step ${step.index + 1}"
         is SelectionStep.Filter -> "where ${step.index + 1}"
+        is SelectionStep.Part -> "part ${step.index + 1}"
     }
     return when (target) {
         is SelectionTarget.Operand -> OperandText.toLabel(operand = target.operand).ifBlank { fallback }

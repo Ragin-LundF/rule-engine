@@ -17,7 +17,8 @@ import ui.samples.model.LoadedSample
 import ui.samples.model.SampleDescriptor
 
 /**
- * The Samples gallery. Picking a sample replaces the whole editor and jumps to the Rules area.
+ * The Samples gallery. Picking a sample (after the gallery's confirmation) replaces the whole editor and jumps to
+ * the Rules area; a sample that cannot be read is refused and the editor stays as it was.
  *
  * The load goes through [ProjectWorkspace.loadSample] rather than straight into [applySample]: a
  * sample replaces the *project* as well as the buffers, and the workspace owns the session and the
@@ -31,6 +32,7 @@ fun SamplesAreaContent(
     workspace: ProjectWorkspace,
     scope: CoroutineScope,
     onSampleApplied: () -> Unit,
+    onReturnToWorkspace: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SampleGalleryScreen(
@@ -38,11 +40,21 @@ fun SamplesAreaContent(
             scope.launch {
                 // Read before the workspace call so a failed resource read leaves the editor alone
                 // rather than clearing the project first and then throwing.
-                val loaded = loadSample(descriptor)
-                workspace.loadSample { state.applySample(descriptor = descriptor, loaded = loaded) }
-                onSampleApplied()
+                runCatching { loadSample(descriptor) }.fold(
+                    onSuccess = { loaded ->
+                        workspace.loadSample { state.applySample(descriptor = descriptor, loaded = loaded) }
+                        onSampleApplied()
+                    },
+                    onFailure = { error ->
+                        state.refuse(
+                            msg = "Sample not loaded: ${descriptor.name} could not be read (${error.message})",
+                            kind = StatusKind.ERROR,
+                        )
+                    },
+                )
             }
         },
+        onReturnToWorkspace = onReturnToWorkspace,
         modifier = modifier,
     )
 }

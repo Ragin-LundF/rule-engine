@@ -2,6 +2,7 @@ package ui.builder
 
 import ui.builder.model.BuilderRule
 import ui.builder.model.mutable.BuilderEditorState
+import ui.builder.model.mutable.MutableConditionNode
 
 /**
  * Small facts about a [BuilderRule] and its editor state, used by the screen that hosts the builder.
@@ -54,4 +55,29 @@ internal fun isBuilderStateStale(
     val generatedNorm = generated.trim().replace(oldValue = "\r\n", newValue = "\n")
     val fullNorm = currentFullText.trim().replace(oldValue = "\r\n", newValue = "\n")
     return !fullNorm.contains(other = generatedNorm)
+}
+
+/**
+ * True when one list of [nodes] (top level or inside a group) mixes `and` and `or` joins.
+ *
+ * The parser never reads such a list: `and` binds tighter, so `a and b or c` comes back as `(a and b) or c`.
+ * A state holding one — left by a join changed in Visual — must be rebuilt from the parse, or Visual would show
+ * a flat list for text that Code opens as groups.
+ */
+internal fun hasMixedJoins(nodes: List<MutableConditionNode>): Boolean {
+    val joins = nodes.drop(n = 1).map { node -> node.joinToPrevious.ifBlank { "and" } }.toSet()
+    return joins.size > 1 ||
+        nodes.any { node -> node is MutableConditionNode.Group && hasMixedJoins(nodes = node.nodes) }
+}
+
+/**
+ * [nodes] cut at every `or`: the runs the parser binds together, because `and` binds tighter (`a and b or c` is
+ * `(a and b) or c`). One run when no `or` is in the list.
+ */
+internal fun <T> andRuns(nodes: List<T>, joinOf: (T) -> String): List<List<T>> {
+    val runs = mutableListOf<MutableList<T>>()
+    nodes.forEachIndexed { index, node ->
+        if (index == 0 || joinOf(node) == "or") runs += mutableListOf(node) else runs.last() += node
+    }
+    return runs
 }

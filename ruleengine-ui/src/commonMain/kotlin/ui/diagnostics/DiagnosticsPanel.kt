@@ -40,6 +40,7 @@ import ui.BorderColor
 import ui.PrimaryBlue
 import ui.TextMuted
 import ui.TextPrimary
+import ui.components.accentRail
 import ui.diagnostics.model.QuickFix
 import ui.diagnostics.model.UiDiagnosticWithFix
 
@@ -142,6 +143,7 @@ private fun DiagnosticRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(rowBg)
+            .accentRail(color = dotColor, shape = RoundedCornerShape(size = 0.dp))
             .clickable { onRowClick(diagnostic) }
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),

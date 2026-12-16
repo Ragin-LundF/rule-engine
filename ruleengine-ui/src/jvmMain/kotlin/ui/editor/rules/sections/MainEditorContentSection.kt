@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -17,20 +18,30 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -38,11 +49,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import ruleengine.core.analysis.VariableUsage
 import ruleengine.dsl.parser.Parser
 import ui.Bg
@@ -52,18 +63,28 @@ import ui.TextMuted
 import ui.TextPrimary
 import ui.autocompletion.AutoCompleteDropdown
 import ui.autocompletion.buildContextualCompletions
+import ui.dock.ResizeGrip
+import ui.dock.lineStartsOf
+import ui.dock.measureNumbers
 import ui.dsl.annotateRule
 import ui.editor.AUTOCOMPLETE_HINT
 import ui.editor.CodeEditing
+import ui.editor.CodeFindBar
+import ui.editor.caretAtFirstPress
 import ui.editor.rules.RuleEditorState
 import ui.editor.rules.autoClosingBraceDedent
 import ui.editor.rules.drawTopLine
 import ui.editor.rules.dslLineOpensBlock
 import ui.editor.rules.isAbout
 import ui.settings.SettingsController
+import ui.theme.LocalWindowSize
 import ui.theme.ThemeController
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
 import ui.workbench.diagram.DiagramModeHost
-import ui.workbench.diagram.diagramDataFor
+import ui.workbench.diagram.exportDiagramPng
+import ui.workbench.diagram.rememberDiagramData
+import ui.workbench.model.history.RowAnchor
 
 /** The rule DSL indents four spaces per level. */
 private const val DSL_INDENT = "    "
@@ -75,6 +96,9 @@ fun ColumnScope.MainEditorContentSection(
     state: RuleEditorState,
     diagramGraphicsLayer: GraphicsLayer,
     isDiagram: Boolean,
+    chosenRuleId: String? = null,
+    onOpenCondition: ((ruleId: String, anchor: RowAnchor) -> Unit)? = null,
+    onOpenRule: ((ruleId: String) -> Unit)? = null,
 ) {
     var ruleValue by state.ruleValue
     var parsedSchema by state.parsedSchema
@@ -89,6 +113,22 @@ fun ColumnScope.MainEditorContentSection(
     // ── Local editor state ─────────────────────────────────────────────────────
     val editorScrollState = rememberScrollState()
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(value = null) }
+    var editorFocused by remember { mutableStateOf(value = false) }
+    val editorFocus = remember { FocusRequester() }
+    // Focus only once the field is composed with the clicked caret: its focus handler scrolls to the caret it
+    // holds, and a focus requested a frame later can still win the race against that recomposition in the app.
+    var focusAtCaret by remember { mutableStateOf<Int?>(value = null) }
+    LaunchedEffect(key1 = focusAtCaret) {
+        if (focusAtCaret != null) {
+            editorFocus.requestFocus()
+            focusAtCaret = null
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val measurer = rememberTextMeasurer()
+    var findOpen by remember { mutableStateOf(value = false) }
+    var findRequests by remember { mutableIntStateOf(value = 0) }
+    var findQuery by remember { mutableStateOf(value = "") }
 
     // ── Parsed rules for live diagram view ────────────────────────────────────
     val diagramView by state.diagramView
@@ -173,26 +213,90 @@ fun ColumnScope.MainEditorContentSection(
             // Pass the capture layer down so recording happens on the
             // full-height content column, not on this clipped viewport box.
             DiagramModeHost(
-                view = diagramView,
-                data = diagramDataFor(state = state, rules = diagramRules),
+                state = state,
+                data = rememberDiagramData(state = state, rules = diagramRules),
+                expanded = false,
+                onToggleExpanded = { state.showExpandedDiagram.value = true },
+                onExportPng = {
+                    scope.launch { exportDiagramPng(state = state, diagramGraphicsLayer = diagramGraphicsLayer) }
+                },
                 captureLayer = diagramGraphicsLayer,
+                chosenRuleId = chosenRuleId,
+                onOpenCondition = onOpenCondition,
+                onOpenRule = onOpenRule,
             )
         }
     } else {
 
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = CanvasDimens.CODE_COLUMN_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = openFile ?: FALLBACK_FILE_NAME,
+                style = WorkbenchType.h2,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(text = AUTOCOMPLETE_HINT, style = WorkbenchType.small, color = TextMuted)
+        }
         val lineNumberWidthDp = 48.dp
         val editorPaddingDp = 14.dp
-        val lineCount = remember(ruleValue.text) {
-            ruleValue.text.lines().size.coerceAtLeast(minimumValue = 1)
+        if (findOpen) {
+            val starts = remember(ruleValue.text, findQuery) {
+                CodeEditing.matchStarts(text = ruleValue.text, query = findQuery)
+            }
+            CodeFindBar(
+                query = findQuery,
+                onQueryChange = { query -> findQuery = query },
+                result = findResult(starts = starts, query = findQuery, selection = ruleValue.selection),
+                focusRequest = findRequests,
+                onNext = {
+                    val selection = ruleValue.selection
+                    val onMatch = selection.length == findQuery.length && selection.start in starts
+                    val from = if (onMatch) selection.start + 1 else selection.start
+                    val next = starts.firstOrNull { start -> start >= from } ?: starts.firstOrNull()
+                    if (next != null) {
+                        ruleValue = ruleValue.copy(selection = TextRange(start = next, end = next + findQuery.length))
+                        textLayoutResult?.let { layout ->
+                            val top = layout.getBoundingBox(offset = next).top
+                            scope.launch {
+                                editorScrollState.scrollTo(
+                                    value = (top - editorScrollState.viewportSize / 2).toInt().coerceAtLeast(0),
+                                )
+                            }
+                        }
+                    }
+                },
+                onClose = {
+                    findOpen = false
+                    editorFocus.requestFocus()
+                },
+            )
+        }
+        val lineStarts = remember(ruleValue.text) { lineStartsOf(text = ruleValue.text) }
+        val currentLine = remember(lineStarts, ruleValue.selection.start) {
+            lineStarts.indexOfLast { start -> start <= ruleValue.selection.start }
+        }
+        val numbers = remember(lineStarts.size, measurer) {
+            measureNumbers(measurer = measurer, count = lineStarts.size)
         }
 
+        val windowHeight = LocalWindowSize.current.height
+        val defaultEditorHeight = windowHeight * CanvasDimens.CODE_SOURCE_HEIGHT_FRACTION
+        var editorHeight by remember { mutableStateOf(value = defaultEditorHeight) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .weight(weight = 1f, fill = false)
+                .height(height = editorHeight)
                 .clip(shape = RoundedCornerShape(size = 6.dp))
                 .background(color = Bg)
-                .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 6.dp)),
+                .border(
+                    width = 1.dp,
+                    color = if (editorFocused) PrimaryBlue else BorderColor,
+                    shape = RoundedCornerShape(size = 6.dp),
+                ),
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 // ── Line-number gutter ─────────────────────────────────
@@ -203,34 +307,21 @@ fun ColumnScope.MainEditorContentSection(
                         .background(color = ui.BgSurface)
                         .drawTopLine(w = 0.dp, color = BorderColor),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .verticalScroll(state = editorScrollState, enabled = false)
-                            .padding(top = editorPaddingDp, end = 8.dp, start = 4.dp),
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        val currentLine = remember(
-                            key1 = ruleValue.text,
-                            key2 = ruleValue.selection.start
-                        ) {
-                            ruleValue.text.take(
-                                n = ruleValue.selection.start.coerceIn(0, ruleValue.text.length)
-                            ).count { it == '\n' } + 1
-                        }
-                        repeat(times = lineCount) { i ->
-                            Text(
-                                text = "${i + 1}",
-                                style = TextStyle(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 13.sp,
-                                    lineHeight = 20.sp,
-                                    color = if (i + 1 == currentLine) {
-                                        PrimaryBlue.copy(alpha = 0.7f)
-                                    } else TextMuted,
-                                ),
-                            )
-                        }
-                    }
+                    Box(
+                        modifier = Modifier.fillMaxSize().drawBehind {
+                            textLayoutResult?.let { layout ->
+                                drawLineNumbers(
+                                    layout = layout,
+                                    numbers = numbers,
+                                    lineStarts = lineStarts,
+                                    currentLine = currentLine,
+                                    scroll = editorScrollState.value,
+                                    top = editorPaddingDp.toPx(),
+                                    right = size.width - CanvasDimens.CODE_GUTTER_END_PADDING.toPx(),
+                                )
+                            }
+                        },
+                    )
                 }
                 // Gutter separator
                 Box(Modifier.width(1.dp).fillMaxHeight().background(BorderColor))
@@ -288,9 +379,25 @@ fun ColumnScope.MainEditorContentSection(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 200.dp)
                             .padding(all = editorPaddingDp)
+                            .focusRequester(focusRequester = editorFocus)
+                            .onFocusChanged { focus -> editorFocused = focus.isFocused }
+                            .caretAtFirstPress(
+                                isFocused = { editorFocused },
+                                offsetAt = { position -> textLayoutResult?.getOffsetForPosition(position = position) },
+                                onCaret = { offset ->
+                                    ruleValue = ruleValue.copy(selection = TextRange(index = offset))
+                                    focusAtCaret = offset
+                                },
+                            )
                             .onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 when {
+                                    event.key == Key.F && (event.isMetaPressed || event.isCtrlPressed) -> {
+                                        findOpen = true
+                                        findRequests++
+                                        true
+                                    }
+
                                     // ── Open the completion popup on demand ───────────
                                     SettingsController.autoCompleteShortcut.matches(event = event) -> {
                                         state.autoCompleteAnchor.value = state.autoCompleteWordStart.value
@@ -368,12 +475,7 @@ fun ColumnScope.MainEditorContentSection(
                                     else -> false
                                 }
                             },
-                        textStyle = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            color = TextPrimary,
-                            lineHeight = 20.sp,
-                        ),
+                        textStyle = WorkbenchType.mono.copy(color = TextPrimary),
                         cursorBrush = SolidColor(value = PrimaryBlue),
                     )
                 }
@@ -388,12 +490,7 @@ fun ColumnScope.MainEditorContentSection(
                         start = lineNumberWidthDp + 1.dp + editorPaddingDp,
                         top = editorPaddingDp,
                     ),
-                    style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
-                        color = TextMuted,
-                        lineHeight = 20.sp,
-                    ),
+                    style = WorkbenchType.mono.copy(color = TextMuted),
                 )
             }
 
@@ -415,12 +512,62 @@ fun ColumnScope.MainEditorContentSection(
             }
         }
 
-        Text(
-            text = AUTOCOMPLETE_HINT,
-            style = MaterialTheme.typography.caption,
-            color = TextMuted,
-            modifier = Modifier.padding(top = 4.dp),
+        ResizeGrip(
+            name = CODE_GRIP_NAME,
+            tooltip = CODE_GRIP_TOOLTIP,
+            growsDownward = true,
+            onResize = { delta ->
+                editorHeight = (editorHeight + delta).coerceIn(CanvasDimens.CODE_SOURCE_MIN_HEIGHT, windowHeight)
+            },
+            onDraggingChange = {},
+            onReset = { editorHeight = defaultEditorHeight },
         )
     } // end CODE view
 }
 
+/** What the find field says: where the selected match stands, how many there are, or that there is none. */
+private fun findResult(starts: List<Int>, query: String, selection: TextRange): String? {
+    if (query.isEmpty()) return null
+    if (starts.isEmpty()) return "No match"
+    val current = starts.indexOf(element = selection.start).takeIf { selection.length == query.length }
+    return if (current != null && current >= 0) "${current + 1} of ${starts.size}" else "${starts.size} matches"
+}
+
+private const val FALLBACK_FILE_NAME = "Rule file"
+private const val CODE_GRIP_NAME = "Resize code editor"
+private const val CODE_GRIP_TOOLTIP = "Drag or press Up / Down to resize · double-click or Enter to reset"
+
+/** Each line's number right-aligned on its first row, placed by the text's own baseline so it never drifts. */
+private fun DrawScope.drawLineNumbers(
+    layout: TextLayoutResult,
+    numbers: List<TextLayoutResult>,
+    lineStarts: List<Int>,
+    currentLine: Int,
+    scroll: Int,
+    top: Float,
+    right: Float,
+) {
+    lineNumberOffsets(layout = layout, numbers = numbers, lineStarts = lineStarts, top = top - scroll, right = right)
+        .forEachIndexed { line, offset ->
+            drawText(
+                textLayoutResult = numbers[line],
+                color = if (line == currentLine) PrimaryBlue.copy(alpha = 0.7f) else TextMuted,
+                topLeft = offset,
+            )
+        }
+}
+
+/** Where each number is drawn: its baseline on its line's first-row baseline. Lines past the text are left out. */
+internal fun lineNumberOffsets(
+    layout: TextLayoutResult,
+    numbers: List<TextLayoutResult>,
+    lineStarts: List<Int>,
+    top: Float,
+    right: Float,
+): List<Offset> {
+    val length = layout.layoutInput.text.length
+    return lineStarts.takeWhile { start -> start <= length }.mapIndexed { line, start ->
+        val baseline = layout.getLineBaseline(lineIndex = layout.getLineForOffset(offset = start))
+        Offset(x = right - numbers[line].size.width, y = top + baseline - numbers[line].firstBaseline)
+    }
+}

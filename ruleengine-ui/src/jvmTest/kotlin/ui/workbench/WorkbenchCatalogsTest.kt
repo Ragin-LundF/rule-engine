@@ -14,10 +14,13 @@ import ruleengine.core.errors.ValidationDiagnostic
 import ruleengine.dsl.parser.Parser
 import ui.builder.model.catalog.BuilderCatalog
 import ui.diagrams.model.RuleSource
+import ui.editor.rules.WHOLE_ENTRY_BUFFER
 import ui.workbench.model.catalog.CatalogRuleStatus
+import ui.workbench.model.workspace.EarlierVariable
 import ui.workbench.rules.ruleTreeFilesFrom
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 /**
  * The lists the workbench derives before rendering.
@@ -137,6 +140,30 @@ class WorkbenchCatalogsTest {
         )
     }
 
+    /**
+     * A scoped entry's rules name the member's fields, but the Schema area and its delete guard name
+     * them by document path: the readers must be keyed the same way, or a read member looks unread.
+     */
+    @Test
+    fun `a scoped entry's member reads are keyed by document path`() {
+        val member = FieldDefinition(id = FieldId(value = "amount"), type = FieldType.DECIMAL)
+        val scoped = FieldSchema(
+            name = "s",
+            fields = mapOf(
+                FieldId(value = "loans") to FieldDefinition(
+                    id = FieldId(value = "loans"),
+                    type = FieldType.COLLECTION,
+                    fields = mapOf(member.id to member),
+                ),
+            ),
+        )
+
+        val readers = fieldReadersFrom(rules = usageRules, schema = scoped, scope = "loans")
+
+        assertEquals(expected = listOf("reads-amount-twice", "reads-amount-via-set"), actual = readers["loans.amount"])
+        assertFalse(actual = "amount" in readers, message = "no reader is keyed by the member-relative name")
+    }
+
     @Test
     fun `a field no rule reads counts zero`() {
         val unread = FieldSchema(
@@ -159,6 +186,31 @@ class WorkbenchCatalogsTest {
             actual = catalogActionsFrom(actions = actions, rules = usageRules).single().usages,
             message = "all three rules emit `flag`; the one emitting it from then and else counts once",
         )
+    }
+
+    private val readsAmount = """
+        rule "saved-reader" {
+          when
+            amount equals 1
+          then
+            flag "z"
+        }
+    """.trimIndent()
+
+    @Test
+    fun `a file that does not parse counts its last good parse, else its saved text, else is named`() {
+        val good = usageRules
+        val lastGood = mutableMapOf("a.rule" to good)
+        val saved = mapOf("b.rule" to readsAmount)
+
+        val result = readingRulesOf(
+            parses = listOf("a.rule" to null, "b.rule" to null, "c.rule" to null),
+            lastGood = lastGood,
+            savedText = { path -> saved[path] },
+        )
+
+        assertEquals(expected = good + rules(readsAmount), actual = result.rules)
+        assertEquals(expected = "c.rule", actual = result.unparsableFile)
     }
 
     /** Passing no rules is a real state — an unparseable buffer — and must read as zero, not throw. */
@@ -254,6 +306,63 @@ class WorkbenchCatalogsTest {
             expected = CatalogRuleStatus.INVALID,
             actual = tree.rules.single().status,
             message = "an error in the open file invalidates its rules even without naming them",
+        )
+    }
+
+    @Test
+    fun `earlier variables name the first rule that publishes each, before the open rule`() {
+        val files = listOf(
+            RuleSource(
+                relativePath = "first.rule",
+                rules = Parser(
+                    input = """
+                        rule "maker" {
+                          when
+                            amount > 0
+                          then
+                            set total = amount
+                            set share = 1
+                        }
+                    """.trimIndent(),
+                ).parseRules(),
+            ),
+            RuleSource(
+                relativePath = WHOLE_ENTRY_BUFFER,
+                rules = Parser(
+                    input = """
+                        rule "remaker" {
+                          when
+                            amount > 1
+                          then
+                            set total = 2
+                            set bonus = 3
+                        }
+
+                        rule "reader" {
+                          when
+                            ${'$'}total > 1
+                          then
+                            set late = 4
+                            add 5 to own
+                        }
+                    """.trimIndent(),
+                ).parseRules(),
+            ),
+        )
+
+        assertEquals(
+            expected = listOf(
+                EarlierVariable(name = "${'$'}total", producerRuleId = "maker", producerFile = "first.rule"),
+                EarlierVariable(name = "${'$'}share", producerRuleId = "maker", producerFile = "first.rule"),
+                EarlierVariable(name = "${'$'}bonus", producerRuleId = "remaker", producerFile = null),
+            ),
+            actual = earlierVariablesFrom(files = files, uptoRuleId = "reader"),
+            message = "the open rule's own add is not earlier",
+        )
+        assertEquals(
+            expected = emptyList(),
+            actual = earlierVariablesFrom(files = files, uptoRuleId = null),
+            message = "with no rule open nothing is earlier",
         )
     }
 }

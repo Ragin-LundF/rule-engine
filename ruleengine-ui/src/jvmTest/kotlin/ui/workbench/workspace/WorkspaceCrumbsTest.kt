@@ -112,6 +112,22 @@ class WorkspaceCrumbsTest {
         assertEquals(expected = "condition 2.1", actual = WorkspaceCrumbs.editingLabel(state = state, item = row))
     }
 
+    @Test
+    fun `the inline editor heading carries the row number and the part being edited`() {
+        val row = InspectorItem.Condition(conditionId = nested.id)
+        val drilled = row.copy(steps = listOf(SelectionStep.Left))
+        val groupRow = InspectorItem.Condition(conditionId = group.id)
+
+        assertEquals(expected = "Condition 2.1", actual = WorkspaceCrumbs.editorTitle(state = state, item = row))
+        assertEquals(expected = "comparison", actual = WorkspaceCrumbs.editorPart(state = state, item = row))
+        assertEquals(expected = "left value", actual = WorkspaceCrumbs.editorPart(state = state, item = drilled))
+        assertEquals(expected = "Group 2", actual = WorkspaceCrumbs.editorTitle(state = state, item = groupRow))
+        assertEquals(expected = "group", actual = WorkspaceCrumbs.editorPart(state = state, item = groupRow))
+        assertNull(
+            actual = WorkspaceCrumbs.editorTitle(state = state, item = InspectorItem.Condition(conditionId = "gone")),
+        )
+    }
+
     private fun stateOf(dsl: String): BuilderEditorState {
         val rule = RuleAstToBuilderMapper.map(rule = Parser(input = dsl).parseRules().single())
         return BuilderEditorState.fromBuilderRule(rule = rule)

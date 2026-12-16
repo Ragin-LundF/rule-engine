@@ -1,13 +1,19 @@
 package ui.builder
 
 import ui.builder.OperandText.LABEL_MAX_SEGMENTS
+import ui.builder.model.BuilderConditionNode
 import ui.builder.model.BuilderFilter
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathDecoration
 import ui.builder.model.BuilderPathStep
+import ui.builder.model.LiteralKind
+import ui.builder.model.asFilter
 import ui.builder.model.filters
+import ui.builder.model.itemKinds
+import ui.builder.model.join
 import ui.builder.model.namesAField
 import ui.builder.model.orEmpty
+import ui.builder.model.selection.SelectionStep
 import ui.builder.model.slice
 import ui.builder.model.sort
 
@@ -31,42 +37,76 @@ object OperandText {
     /** Longest path rendered in full on a chip before the middle is elided. */
     private const val LABEL_MAX_SEGMENTS = 3
 
+    /** Between a call's arguments in the DSL. */
+    private const val ARG_SEPARATOR = ", "
+    private const val JOIN_OPEN = "joinByKey("
+
     // ── DSL ───────────────────────────────────────────────────────────────────
 
     fun toDsl(operand: BuilderOperand): String = when (operand) {
-        is BuilderOperand.FieldRef -> (if (operand.optional) "optional " else "") + pathToDsl(path = operand.path)
-        is BuilderOperand.Literal -> literalToDsl(literal = operand)
-        is BuilderOperand.ListLiteral -> operand.items.joinToString(
-            separator = ", ",
-            prefix = "[",
-            postfix = "]",
-        ) { item -> quoteUnlessNumeric(value = item) }
+        is BuilderOperand.FieldRef -> optionalMarker(source = operand) + pathToDsl(path = operand.path)
+        is BuilderOperand.Literal -> literalToDsl(text = operand.text, kind = operand.kind, type = operand.valueType)
+        is BuilderOperand.ListLiteral ->
+            listToDsl(items = operand.items, kinds = operand.itemKinds, type = operand.itemType)
 
         is BuilderOperand.Aggregate -> "${operand.function}(${pathToDsl(path = operand.path)})"
         is BuilderOperand.Call -> {
-            val args = operand.args.joinToString(separator = ", ") { arg -> toDsl(operand = arg) }
+            val args = operand.args.joinToString(separator = ARG_SEPARATOR) { arg -> toDsl(operand = arg) }
             "${operand.function}($args)"
         }
 
         is BuilderOperand.Calc -> {
             val body = operand.terms.joinToString(separator = "") { term ->
-                val prefix = if (term.operator.isBlank()) "" else " ${term.operator} "
-                "$prefix${toDsl(operand = term.operand)}"
+                termPrefix(operator = term.operator) + toDsl(operand = term.operand)
             }
             if (operand.parenthesized) "($body)" else body
         }
+
+        is BuilderOperand.Raw -> operand.dsl
     }
 
     /**
-     * A literal operand as DSL.
+     * A literal as DSL, written the way its [kind] was read.
      *
-     * Goes through [quoteUnlessNumeric] rather than quoting outright, so a boolean and a variable
-     * read stay bare — quoting either would silently change what the comparison means.
+     * A read text is quoted exactly as it was, so `"100"`, `"true"` and `"$total"` stay text. A value
+     * without a kind was typed into the Builder: it is trimmed and quoted when its schema [type] holds
+     * text (see [typedKind]), else it goes through [quoteUnlessNumeric], so a typed boolean or variable
+     * read stays bare — quoting either would change what the comparison means.
      */
-    private fun literalToDsl(literal: BuilderOperand.Literal): String {
-        val trimmed = literal.text.trim()
-        if (literal.numeric) return trimmed
-        return quoteUnlessNumeric(value = trimmed)
+    fun literalToDsl(text: String, kind: LiteralKind?, type: String?): String {
+        return when (kind ?: typedKind(text = text, type = type)) {
+            LiteralKind.TEXT -> "\"${escapeText(value = if (kind == null) text.trim() else text)}\""
+            LiteralKind.NUMBER, LiteralKind.BOOLEAN, LiteralKind.VARIABLE -> text.trim()
+            LiteralKind.RAW -> text
+            null -> quoteUnlessNumeric(value = text)
+        }
+    }
+
+    /** A written-out list as DSL, each item written as [literalToDsl] writes a single value. */
+    fun listToDsl(items: List<String>, kinds: List<LiteralKind?>, type: String?): String {
+        val written = items.mapIndexed { index, item ->
+            literalToDsl(text = item, kind = kinds.getOrNull(index), type = type)
+        }
+        return written.joinToString(separator = ", ", prefix = "[", postfix = "]")
+    }
+
+    /**
+     * The value side of a plain condition as DSL — both `between` bounds, the list, or the single value —
+     * so every place that shows a condition shows what the rule file will hold.
+     */
+    fun conditionValueToDsl(condition: BuilderConditionNode.Condition): String {
+        return when {
+            condition.valueKind == LiteralKind.RAW -> condition.value
+
+            // Bounds carry no kind: the engine's `BetweenLiteral` keeps no quote flag.
+            OperatorOptions.isBetween(operator = condition.operator) -> listOf(condition.value, condition.valueTo)
+                .joinToString(separator = " ") { bound -> literalToDsl(text = bound, kind = null, type = null) }
+
+            OperatorOptions.isList(operator = condition.operator) ->
+                listToDsl(items = condition.listItems, kinds = condition.listItemKinds, type = condition.valueType)
+
+            else -> literalToDsl(text = condition.value, kind = condition.valueKind, type = condition.valueType)
+        }
     }
 
     /**
@@ -115,10 +155,58 @@ object OperandText {
                         builder.setLength(0)
                         builder.append("orEmpty(").append(inner).append(')')
                     }
+
+                    // Always first on a nameless first step, so it starts the text everything after it continues.
+                    is BuilderPathDecoration.Join -> builder.append(joinToDsl(join = decoration))
                 }
             }
         }
         return builder.toString()
+    }
+
+    /** `joinByKey("key", alias: source, …)` exactly as `Parser.parseJoinByKey` reads it back. */
+    fun joinToDsl(join: BuilderPathDecoration.Join): String {
+        return (listOf(joinKeyToDsl(join = join)) + join.inputs.map { input -> joinInputToDsl(input = input) })
+            .joinToString(separator = ARG_SEPARATOR, prefix = JOIN_OPEN, postfix = ")")
+    }
+
+    private fun joinKeyToDsl(join: BuilderPathDecoration.Join): String {
+        return "\"${escapeText(value = join.key)}\""
+    }
+
+    private fun joinInputToDsl(input: BuilderPathDecoration.Join.Input): String {
+        return "${optionalMarker(source = input.source)}${input.alias}: ${pathToDsl(path = input.source.path)}"
+    }
+
+    /**
+     * Where input [index] of [join] sits in the text of [operand] reached by [steps]: [operand]'s own text
+     * starts with the join, so the range is walked from the join's opening, never searched by the input's text.
+     */
+    fun joinInputRange(
+        operand: BuilderOperand,
+        steps: List<SelectionStep>,
+        join: BuilderPathDecoration.Join,
+        index: Int,
+    ): IntRange {
+        val inOperand = rangeOf(operand = operand, steps = steps).first
+        val joinStart = inOperand + toDsl(operand = reached(operand = operand, steps = steps)).indexOf(JOIN_OPEN)
+        val before = join.inputs.take(n = index).sumOf { input ->
+            joinInputToDsl(input = input).length + ARG_SEPARATOR.length
+        }
+        val start = joinStart + JOIN_OPEN.length + joinKeyToDsl(join = join).length + ARG_SEPARATOR.length + before
+        return start until start + joinInputToDsl(input = join.inputs[index]).length
+    }
+
+    private fun reached(operand: BuilderOperand, steps: List<SelectionStep>): BuilderOperand {
+        var current = operand
+        for (step in steps) {
+            current = childAt(operand = current, step = step)?.first ?: break
+        }
+        return current
+    }
+
+    private fun optionalMarker(source: BuilderOperand.FieldRef): String {
+        return if (source.optional) "optional " else ""
     }
 
     /**
@@ -128,19 +216,93 @@ object OperandText {
      * list keeps its brackets, and a field or variable name must not be quoted or it turns into a
      * text literal that can never match.
      */
-    fun filterToDsl(filter: BuilderFilter): String =
-        "${toDsl(operand = filter.left)} ${filter.operator} ${toDsl(operand = filter.right)}"
+    fun filterToDsl(filter: BuilderFilter): String {
+        if (filter.parts.isNotEmpty()) {
+            return partsToDsl(nodes = filter.parts)
+        }
+        val ignoreCase = if (filter.ignoreCase) " ignoreCase" else ""
+        return "${toDsl(operand = filter.left)} ${filter.operator} ${toDsl(operand = filter.right)}$ignoreCase"
+    }
+
+    /**
+     * A filter's parts on one line — a line break would end the path — joined as written: the parser's own
+     * precedence (`and` before `or`) reads it back, and a group keeps its brackets.
+     */
+    fun partsToDsl(nodes: List<BuilderConditionNode>): String {
+        val runs = andRuns(nodes = nodes, joinOf = { node -> node.joinToPrevious })
+        if (runs.size > 1 && runs.any { run -> run.size > 1 }) {
+            // Mixed joins get the brackets the parser would read into them, so the text says the groups shown.
+            return runs.mapIndexed { index, run ->
+                val join = if (index == 0) "" else "or "
+                val text = run.singleOrNull()?.let { node -> partsToDsl(nodes = listOf(node)) }
+                    ?: "(${partsToDsl(nodes = run)})"
+                "$join$text"
+            }.joinToString(separator = " ")
+        }
+        return nodes.mapIndexed { index, node ->
+            val join = if (index == 0) "" else "${node.joinToPrevious.ifBlank { "and" }} "
+            val not = if (node.negated) "not " else ""
+            val text = when (node) {
+                is BuilderConditionNode.Comparison -> filterToDsl(filter = node.asFilter())
+                is BuilderConditionNode.Group -> "(${partsToDsl(nodes = node.nodes)})"
+                is BuilderConditionNode.Condition ->
+                    "${node.field} ${node.operator} ${conditionValueToDsl(condition = node)}" +
+                        if (node.ignoreCase) " ignoreCase" else ""
+            }
+            "$join$not$text"
+        }.joinToString(separator = " ")
+    }
+
+    // ── token ranges ──────────────────────────────────────────────────────────
+
+    /**
+     * Where the part [steps] reach sits in [toDsl]'s text of [operand], as a character range.
+     *
+     * Walks the layout [toDsl] writes, so a range never comes from searching the text: two identical
+     * sources are two different ranges. The walk stops at a step that leads into no operand of its own (a
+     * path segment, a filter) and returns the range of the operand holding it.
+     */
+    fun rangeOf(operand: BuilderOperand, steps: List<SelectionStep>): IntRange {
+        var current = operand
+        var start = 0
+        for (step in steps) {
+            val (child, offset) = childAt(operand = current, step = step) ?: break
+            current = child
+            start += offset
+        }
+        return start until start + toDsl(operand = current).length
+    }
+
+    /** The operand [step] leads to inside [operand], and where its text starts in [operand]'s text. */
+    private fun childAt(operand: BuilderOperand, step: SelectionStep): Pair<BuilderOperand, Int>? {
+        if (step is SelectionStep.Argument && operand is BuilderOperand.Call) {
+            val child = operand.args.getOrNull(index = step.index) ?: return null
+            val before = operand.args.take(n = step.index).sumOf { arg ->
+                toDsl(operand = arg).length + ARG_SEPARATOR.length
+            }
+            return child to operand.function.length + 1 + before
+        }
+        if (step is SelectionStep.Term && operand is BuilderOperand.Calc) {
+            val term = operand.terms.getOrNull(index = step.index) ?: return null
+            val open = if (operand.parenthesized) 1 else 0
+            val before = operand.terms.take(n = step.index).sumOf { earlier ->
+                termPrefix(operator = earlier.operator).length + toDsl(operand = earlier.operand).length
+            }
+            return term.operand to open + before + termPrefix(operator = term.operator).length
+        }
+        return null
+    }
+
+    private fun termPrefix(operator: String): String {
+        return if (operator.isBlank()) "" else " $operator "
+    }
 
     // ── chip labels ───────────────────────────────────────────────────────────
 
     fun toLabel(operand: BuilderOperand): String = when (operand) {
         is BuilderOperand.FieldRef -> pathToLabel(path = operand.path)
-        is BuilderOperand.Literal -> operand.text.ifBlank { "…" }
-        is BuilderOperand.ListLiteral -> operand.items.joinToString(
-            separator = ", ",
-            prefix = "[",
-            postfix = "]",
-        ).ifBlank { "[…]" }
+        is BuilderOperand.Literal -> if (operand.text.isBlank()) "…" else toDsl(operand = operand)
+        is BuilderOperand.ListLiteral -> if (operand.items.isEmpty()) "[…]" else toDsl(operand = operand)
 
         is BuilderOperand.Aggregate -> "${operand.function}(${pathToLabel(path = operand.path)})"
         is BuilderOperand.Call -> {
@@ -152,6 +314,8 @@ object OperandText {
             val prefix = if (term.operator.isBlank()) "" else "${displayOperator(operator = term.operator)} "
             "$prefix${toLabel(operand = term.operand)}"
         }
+
+        is BuilderOperand.Raw -> operand.dsl
     }
 
     /**
@@ -165,7 +329,7 @@ object OperandText {
             val restricted = step.filters.any { filter -> filter.namesAField }
             val sliced = step.slice != null
             val ordered = step.sort != null
-            step.name +
+            (step.join?.let { join -> joinLabel(join = join) } ?: step.name) +
                 (if (step.orEmpty) "∅" else "") +
                 (if (restricted) "*" else "") +
                 (if (ordered) "↕" else "") +
@@ -179,6 +343,11 @@ object OperandText {
         return shown.joinToString(separator = LABEL_SEPARATOR)
     }
 
+    /** A join named by its inputs, `joinByKey(online, counter)`: the inputs' paths are in the join view. */
+    fun joinLabel(join: BuilderPathDecoration.Join): String {
+        return join.inputs.joinToString(prefix = "joinByKey(", postfix = ")") { input -> input.alias }
+    }
+
     /** Arithmetic symbols read better as × and ÷ in labels than as * and /. */
     private fun displayOperator(operator: String): String = when (operator) {
         "*" -> "×"
@@ -188,24 +357,47 @@ object OperandText {
 
     // ── shared quoting ────────────────────────────────────────────────────────
 
-    /** Wraps [value] in double quotes unless it is already quoted. */
     /**
-     * Wraps [value] in double quotes, escaping what would otherwise end the literal early.
+     * Wraps [value] in double quotes unless it is already quoted, escaping what would otherwise end the
+     * literal early.
      *
      * The escaping is not optional. A value containing a `"` — a message quoting a format, a purpose text
      * with an inch mark — used to be emitted verbatim, which closed the string mid-word and made the rest
      * of the rule unparseable. Because the Builder replaces the whole rule text on every edit, that
      * corrupted the file rather than merely displaying wrongly.
-     *
-     * The backslash goes first: escaping the quotes first and the backslashes after would double the
-     * backslash this function had just inserted.
      */
     private fun quote(value: String): String {
-        if (value.startsWith(prefix = "\"") && value.endsWith(suffix = "\"")) return value
-        val escaped = value
+        if (isQuoted(value = value)) return value
+        return "\"${escapeText(value = value)}\""
+    }
+
+    /**
+     * [value] made safe inside a double-quoted DSL string; the one escaping the Builder writes.
+     *
+     * Every backslash is doubled, then every quote escaped (backslashes first, or the quote's own escape
+     * would be doubled). Lossless, since the lexer reads `\\` as one backslash, and it keeps the spelling
+     * the docs use: a pattern read from `"DE(\\d+)"` is written back byte-identical.
+     */
+    fun escapeText(value: String): String {
+        return value
             .replace(oldValue = "\\", newValue = "\\\\")
             .replace(oldValue = "\"", newValue = "\\\"")
-        return "\"$escaped\""
+    }
+
+    /**
+     * The text the lexer reads from the inside of a string literal: `\\` and `\"` lose their backslash, any
+     * other backslash is kept. The inverse of [escapeText].
+     */
+    fun unescapeText(value: String): String {
+        val text = StringBuilder()
+        var index = 0
+        while (index < value.length) {
+            val escaped = value[index] == '\\' && index + 1 < value.length && value[index + 1] in "\\\""
+            if (escaped) index++
+            text.append(value[index])
+            index++
+        }
+        return text.toString()
     }
 
     /**
@@ -225,13 +417,40 @@ object OperandText {
      */
     private val VARIABLE_REFERENCE = Regex(pattern = """\$[A-Za-z_][A-Za-z0-9_-]*""")
 
+    /** Schema field and action argument types whose values are always text in the DSL. */
+    private val TEXT_TYPES: Set<String> = setOf("text", "string_set", "date", "date_time", "string")
+
+    /**
+     * The kind a value typed into the Builder is written with, given the schema [type] it is compared
+     * with or passed as (OQ-7): typed `200` on a text field is the text `"200"`.
+     *
+     * Null — the writer guesses through [quoteUnlessNumeric] — when the type is unknown or not text. That
+     * guess already writes a number or boolean bare and quotes anything else, so a number field needs no
+     * kind of its own. A `$name` stays a variable read and a value the author quoted stays as typed.
+     */
+    fun typedKind(text: String, type: String?): LiteralKind? {
+        val trimmed = text.trim()
+        val ownSpelling = VARIABLE_REFERENCE.matches(input = trimmed) || isQuoted(value = trimmed)
+        return LiteralKind.TEXT.takeIf { type?.lowercase() in TEXT_TYPES && !ownSpelling }
+    }
+
     /** Leaves numeric literals, booleans and variable reads bare; quotes everything else. */
     fun quoteUnlessNumeric(value: String): String {
         val trimmed = value.trim()
-        if (trimmed.startsWith(prefix = "\"") && trimmed.endsWith(suffix = "\"")) return trimmed
-        if (CANONICAL_NUMBER.matches(input = trimmed)) return trimmed
+        if (isQuoted(value = trimmed)) return trimmed
+        if (readsAsNumber(text = trimmed)) return trimmed
         if (trimmed == "true" || trimmed == "false") return trimmed
         if (VARIABLE_REFERENCE.matches(input = trimmed)) return trimmed
         return quote(value = trimmed)
+    }
+
+    /** True when [text] is a number the DSL writes bare; the one number test behind guessing and the UI. */
+    fun readsAsNumber(text: String): Boolean {
+        return CANONICAL_NUMBER.matches(input = text.trim())
+    }
+
+    /** True when [value] is wrapped in quotes; a lone `"` is not, or it would be written as an open string. */
+    private fun isQuoted(value: String): Boolean {
+        return value.length > 1 && value.startsWith(prefix = "\"") && value.endsWith(suffix = "\"")
     }
 }

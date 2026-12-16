@@ -1,5 +1,9 @@
 package ruleengine.core.analysis
 
+import ruleengine.core.domain.dto.field.FieldDefinition
+import ruleengine.core.domain.dto.field.FieldId
+import ruleengine.core.domain.dto.field.FieldSchema
+import ruleengine.core.domain.dto.field.FieldType
 import ruleengine.core.io.FileInputSupport
 import ruleengine.dsl.ast.rule.RuleAst
 import ruleengine.dsl.parser.Parser
@@ -198,6 +202,140 @@ class FieldUsageTest {
                         """count(sumByKey("period", credits.amount, optional debits.amount)) > 0"""
                 ),
             ),
+        )
+    }
+
+    /**
+     * A rule may name a field by its alias; who reads a field must still find it under its declared
+     * path, or a field read only through an alias counts as unread and can be deleted.
+     */
+    @Test
+    fun `with a schema, aliases resolve to the declared paths`() {
+        val schema = FieldSchema(
+            name = "aliases",
+            fields = listOf(
+                field(
+                    name = "shipment",
+                    type = FieldType.OBJECT,
+                    nested = listOf(
+                        field(
+                            name = "customer",
+                            type = FieldType.OBJECT,
+                            nested = listOf(field(name = "loyaltyTier", type = FieldType.TEXT, alias = "tier")),
+                        ),
+                    ),
+                ),
+                field(
+                    name = "parcels",
+                    type = FieldType.COLLECTION,
+                    nested = listOf(field(name = "weightKg", type = FieldType.DECIMAL, alias = "kg")),
+                ),
+                field(name = "carrier", type = FieldType.TEXT, alias = "line"),
+                field(name = "route.legs", type = FieldType.INTEGER),
+            ).associateBy { definition -> definition.id },
+        )
+        val rule = inlineRule(
+            condition = "tier == \"gold\" and shipment.customer.tier == \"gold\" and line == \"x\" " +
+                "and sum(parcels.kg) > 1 and route.legs > 2 and undeclared.thing == 1",
+        )
+
+        assertEquals(
+            expected = setOf(
+                "shipment.customer.loyaltyTier", "carrier", "parcels.weightKg", "route.legs", "undeclared.thing",
+            ),
+            actual = FieldUsage.fieldsOf(rule = rule, schema = schema),
+        )
+    }
+
+    /**
+     * Inside a filter a name is looked up among the collection's members, then among the document's
+     * fields, aliases included — as the compiler resolves it.
+     */
+    @Test
+    fun `inside a filter, aliases resolve against the members and the document`() {
+        val schema = schemaOf(
+            field(
+                name = "parcels",
+                type = FieldType.COLLECTION,
+                nested = listOf(
+                    field(
+                        name = "dims",
+                        type = FieldType.OBJECT,
+                        nested = listOf(field(name = "height", type = FieldType.INTEGER, alias = "h")),
+                    ),
+                ),
+            ),
+            field(name = "carrier", type = FieldType.TEXT, alias = "line"),
+        )
+
+        assertEquals(
+            expected = setOf("parcels", "parcels.dims.height"),
+            actual = FieldUsage.fieldsOf(rule = inlineRule(condition = "count(parcels[h == 5]) > 0"), schema = schema),
+        )
+        assertEquals(
+            expected = setOf("parcels", "carrier"),
+            actual = FieldUsage.fieldsOf(
+                rule = inlineRule(condition = "count(parcels[line == \"c\"]) > 0"),
+                schema = schema,
+            ),
+        )
+    }
+
+    /** A plain condition reads a flat dotted declaration before it walks the dots, as the compiler does. */
+    @Test
+    fun `a plain condition reads a flat dotted field before a nested alias of the same spelling`() {
+        val schema = schemaOf(
+            field(name = "a.b", type = FieldType.INTEGER),
+            field(
+                name = "a",
+                type = FieldType.OBJECT,
+                nested = listOf(field(name = "x", type = FieldType.INTEGER, alias = "b")),
+            ),
+        )
+
+        assertEquals(
+            expected = setOf("a.b"),
+            actual = FieldUsage.fieldsOf(rule = inlineRule(condition = "a.b > 1"), schema = schema),
+        )
+    }
+
+    /** A scoped entry's rules name a member's fields; the document knows them under the collection. */
+    @Test
+    fun `in a scoped entry a member's field is reported under its collection`() {
+        val schema = schemaOf(
+            field(
+                name = "loans",
+                type = FieldType.COLLECTION,
+                nested = listOf(field(name = "amount", type = FieldType.DECIMAL, alias = "amt")),
+            ),
+            field(name = "income", type = FieldType.DECIMAL),
+        )
+
+        assertEquals(
+            expected = setOf("loans.amount", "income"),
+            actual = FieldUsage.fieldsOf(
+                rule = inlineRule(condition = "amt > income and amount > 0"),
+                schema = schema,
+                scope = "loans",
+            ),
+        )
+    }
+
+    private fun schemaOf(vararg fields: FieldDefinition): FieldSchema {
+        return FieldSchema(name = "probe", fields = fields.associateBy { definition -> definition.id })
+    }
+
+    private fun field(
+        name: String,
+        type: FieldType,
+        alias: String? = null,
+        nested: List<FieldDefinition> = emptyList(),
+    ): FieldDefinition {
+        return FieldDefinition(
+            id = FieldId(value = name),
+            type = type,
+            alias = alias,
+            fields = nested.associateBy { definition -> definition.id },
         )
     }
 

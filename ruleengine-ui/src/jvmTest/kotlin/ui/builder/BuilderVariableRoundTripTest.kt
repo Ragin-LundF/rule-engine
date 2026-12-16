@@ -318,7 +318,7 @@ class BuilderVariableRoundTripTest {
 
         val operators = OperandRules.operatorsFor(
             left = BuilderOperand.FieldRef(path = listOf(BuilderPathStep(name = "${'$'}topics"))),
-            right = BuilderOperand.Literal(text = "billing", numeric = false),
+            right = BuilderOperand.Literal(text = "billing"),
             fields = fields,
         )
 

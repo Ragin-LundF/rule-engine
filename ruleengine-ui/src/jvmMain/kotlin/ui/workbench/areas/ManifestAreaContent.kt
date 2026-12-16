@@ -9,22 +9,28 @@ import ui.builder.board.ribbon.RibbonModel
 import ui.builder.model.BuilderRule
 import ui.components.ModeTabs
 import ui.components.header.AreaHeader
+import ui.components.header.model.ActionEmphasis
 import ui.components.header.model.BarDensity
 import ui.components.header.model.BindingSpec
+import ui.components.header.model.HeaderAction
 import ui.dock.DockController
 import ui.dock.manifestEntryRange
 import ui.dock.model.DockSurface
 import ui.editor.rules.RuleEditorState
+import ui.editor.rules.parseRulesOrNull
 import ui.manifest.ManifestIssues
 import ui.manifest.ManifestVariableFlow
 import ui.manifest.ManifestYamlBridge
 import ui.manifest.RuleFileFlow
 import ui.manifest.model.ManifestEditorState
+import ui.manifest.model.ManifestRuleFileModel
+import ui.project.ProjectPaths
 import ui.project.ProjectWorkspace
 import ui.project.manifest.toEditorState
 import ui.schema.IssueLevel
 import ui.schema.SchemaIssue
 import ui.workbench.ManifestAreaScreen
+import ui.workbench.model.catalog.CatalogRule
 import ui.workbench.model.catalog.RuleTreeFile
 import ui.workbench.model.mode.ManifestMode
 import ui.workbench.model.mode.displayName
@@ -33,6 +39,7 @@ import ui.yaml.YamlEditor
 import ui.yaml.annotateYaml
 import ui.yaml.buildYamlCompletions
 import ui.yaml.model.YamlEditorType
+import kotlin.io.path.invariantSeparatorsPathString
 
 /**
  * The Manifest area.
@@ -49,6 +56,8 @@ fun ManifestAreaContent(
     /** Which tab is open, and where a click on the other one goes: the workbench view model. */
     mode: ManifestMode,
     onModeChange: (ManifestMode) -> Unit,
+    onSelectEntry: (entryId: String) -> Unit,
+    onAddEntry: () -> Unit,
     /** True while the Inspector is on the manifest itself. */
     manifestSelected: Boolean = false,
     onSelectManifest: () -> Unit = {},
@@ -64,6 +73,9 @@ fun ManifestAreaContent(
      */
     ruleTreeFiles: List<RuleTreeFile> = emptyList(),
     allBuilderRules: List<BuilderRule> = emptyList(),
+    /** A rule file's path link, and a rule id link: both open it in the Rules editor. */
+    onOpenRuleFile: (relativePath: String) -> Unit = {},
+    onOpenRule: (relativePath: String, ruleId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val editorState = workspace.session.value?.toEditorState()
@@ -82,7 +94,16 @@ fun ManifestAreaContent(
         RibbonModel.groups(files = ruleTreeFiles, rules = allBuilderRules)
     }
     val flow = remember(key1 = groups) {
-        ManifestVariableFlow.of(groups = groups).associateBy { entry -> entry.relativePath }
+        ManifestVariableFlow.of(groups = groups)
+    }
+    val ruleFiles = remember(
+        state.selectedManifestEntry.value,
+        state.ruleValue.value.text,
+        state.selectedManifestRuleFile.value,
+        state.showAllRules.value,
+        ruleTreeFiles,
+    ) {
+        manifestRuleFilesOf(state = state, ruleTreeFiles = ruleTreeFiles)
     }
 
     YamlAreaWithDock(
@@ -112,7 +133,12 @@ fun ManifestAreaContent(
             onSelectManifest = onSelectManifest,
             onOpenSchema = onOpenSchema,
             onOpenActions = onOpenActions,
+            onSelectEntry = onSelectEntry,
+            onAddEntry = onAddEntry,
             variableFlow = flow,
+            ruleFiles = ruleFiles,
+            onOpenRuleFile = onOpenRuleFile,
+            onOpenRule = onOpenRule,
         )
     }
 }
@@ -131,36 +157,24 @@ private fun ManifestAreaBody(
     onSelectManifest: () -> Unit,
     onOpenSchema: () -> Unit,
     onOpenActions: () -> Unit,
-    variableFlow: Map<String, RuleFileFlow>,
+    onSelectEntry: (String) -> Unit,
+    onAddEntry: () -> Unit,
+    variableFlow: List<RuleFileFlow>,
+    ruleFiles: List<ManifestRuleFileModel>,
+    onOpenRuleFile: (String) -> Unit,
+    onOpenRule: (String, String) -> Unit,
 ) {
     val loaded = loadedPaths(state = state, editorState = editorState)
 
     Column(modifier = Modifier.fillMaxSize()) {
-    AreaHeader(
-        title = "Manifest",
-        meta = "${editorState.entries.size} entries",
-        // No menu: the manifest is the project's own file, so there is nothing to link, change or
-        // unlink. The chip is here anyway because the slot is the same in every area, and an area
-        // that answers "which file am I editing" with nothing at all is the gap this closes.
-        binding = BindingSpec(label = "File", value = "manifest.yaml"),
-        tabs = { density ->
-            ModeTabs(
-                modes = ManifestMode.entries,
-                current = mode,
-                label = { tabMode -> tabMode.displayName },
-                onSelect = onModeChange,
-                icon = { tabMode -> tabMode.icon },
-                showLabels = density != BarDensity.MINIMAL,
-            )
-        },
-    )
+    ManifestAreaHeader(workspace = workspace, mode = mode, onModeChange = onModeChange, onAddEntry = onAddEntry)
     ManifestAreaScreen(
         state = editorState,
         mode = mode,
         onStateChange = { edited -> workspace.applyManifestEditorState(edited = edited) },
         activeEntryId = activeEntryId,
-        onSelectEntry = { entryId -> workspace.selectEntry(entryId = entryId) },
-        onAddEntry = { workspace.addEntry(entryId = workspace.suggestEntryId()) },
+        onSelectEntry = onSelectEntry,
+        onAddEntry = onAddEntry,
         onRemoveEntry = { entryId -> workspace.requestRemoveEntry(entryId = entryId) },
         fromYaml = { yaml ->
             ManifestYamlBridge.fromYaml(yaml = yaml)
@@ -177,6 +191,9 @@ private fun ManifestAreaBody(
         onOpenActions = onOpenActions,
         isLoaded = { path -> path.isBlank() || path in loaded },
         variableFlow = variableFlow,
+        ruleFiles = ruleFiles,
+        onOpenRuleFile = onOpenRuleFile,
+        onOpenRule = onOpenRule,
         modifier = Modifier.fillMaxSize(),
         yamlEditor = { value, onValueChange, editorModifier ->
             YamlEditor(
@@ -194,6 +211,53 @@ private fun ManifestAreaBody(
         },
     )
     }
+}
+
+private const val ACTION_ADD_ENTRY = "add-entry"
+
+/** The area header: the manifest file, which tab is open, and "+ Entry" last. */
+@Suppress("FunctionNaming")
+@Composable
+private fun ManifestAreaHeader(
+    workspace: ProjectWorkspace,
+    mode: ManifestMode,
+    onModeChange: (ManifestMode) -> Unit,
+    onAddEntry: () -> Unit,
+) {
+    AreaHeader(
+        title = "Manifest",
+        // No menu: the manifest is the project's own file, so there is nothing to link, change or
+        // unlink. The chip is here anyway because the slot is the same in every area, and an area
+        // that answers "which file am I editing" with nothing at all is the gap this closes.
+        // The full path, so the tooltip says where it lives; the chip itself shows only the file name.
+        binding = BindingSpec(
+            path = workspace.session.value
+                ?.let { session -> session.root.resolve(session.manifestFileName).invariantSeparatorsPathString }
+                ?: ProjectPaths.DEFAULT_MANIFEST_FILE,
+        ),
+        tabs = { density ->
+            ModeTabs(
+                modes = ManifestMode.entries,
+                current = mode,
+                label = { tabMode -> tabMode.displayName },
+                onSelect = onModeChange,
+                icon = { tabMode -> tabMode.icon },
+                showLabels = density != BarDensity.MINIMAL,
+            )
+        },
+        actions = listOf(
+            HeaderAction(
+                id = ACTION_ADD_ENTRY,
+                label = "+ Entry",
+                emphasis = ActionEmphasis.PRIMARY,
+                enabled = mode == ManifestMode.BUILDER,
+                // The text tab keeps its own copy of the manifest, and its next re-parse would drop an entry
+                // added behind its back.
+                tooltip = if (mode == ManifestMode.BUILDER) null else "Switch to Visual to add an entry",
+            ),
+        ),
+        onAction = { id -> if (id == ACTION_ADD_ENTRY) onAddEntry() },
+    )
 }
 
 /**
@@ -233,4 +297,28 @@ private fun unresolvedReadIssues(
         path = activeEntryId.orEmpty(),
         message = "$path $message",
     )
+}
+
+/** Every rule file of the entry with its rule ids, entry-wide, so "All files" does not list a rule twice. */
+private fun manifestRuleFilesOf(
+    state: RuleEditorState,
+    ruleTreeFiles: List<RuleTreeFile>,
+): List<ManifestRuleFileModel> {
+    // An unedited All-files buffer is exactly the working copy, which still knows each file's text;
+    // once edited it cannot be split back, so its rows wait until it is saved or reopened.
+    val texts = if (state.showAllRules.value && !state.allFilesBufferHasEdits()) {
+        state.entryRuleSources.value.mapNotNull { source ->
+            state.inMemoryRuleFiles.value[source.relativePath]?.let { text -> source.relativePath to text }
+        }
+    } else {
+        state.ruleTextsForCurrentEntryWithOpenBuffer()
+    }
+    return texts.map { (path, text) ->
+        val statuses = ruleTreeFiles.firstOrNull { file -> file.relativePath == path }?.rules.orEmpty()
+            .associateBy { rule -> rule.id }
+        ManifestRuleFileModel(
+            relativePath = path,
+            rules = parseRulesOrNull(text = text)?.map { ast -> statuses[ast.id] ?: CatalogRule(id = ast.id) },
+        )
+    }
 }

@@ -1,31 +1,19 @@
 package ui.components.input
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.TooltipArea
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import ui.BgElevated
-import ui.BorderColor
-import ui.PrimaryBlue
-import ui.TextMuted
-import ui.builder.components.row.PlainTextField
+import ui.TextSecondary
+import ui.components.SecondaryButton
+import ui.components.WithTooltip
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
 
 /**
  * A file path: typed, or chosen from a dialog.
@@ -41,7 +29,6 @@ import ui.builder.components.row.PlainTextField
  * hover, and says why again under the field: a disabled control with no reason is indistinguishable from
  * a broken one, and the hover text alone is invisible to anyone who does not think to hover.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
 internal fun PathField(
@@ -51,7 +38,8 @@ internal fun PathField(
     enabled: Boolean,
     /** Puts the label beside the control rather than over it — see `InspectorTextField`. */
     wide: Boolean,
-    onValueChange: (String) -> Unit,
+    /** Called on Enter or focus loss, never per keystroke — see [CommitTextField]. */
+    onCommit: (String) -> Unit,
     modifier: Modifier = Modifier,
     /** Opens the platform dialog. Null hides the button, for a caller with no picker to offer. */
     onChoose: (() -> Unit)? = null,
@@ -59,55 +47,44 @@ internal fun PathField(
     chooseDisabledReason: String? = null,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = ControlDimens.FIELD_MARGIN_V),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.LABEL_GAP),
     ) {
         if (wide) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(space = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP),
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.caption,
-                    color = TextMuted,
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                    modifier = Modifier.width(width = LABEL_GUTTER),
-                )
-                PlainTextField(
+                FieldLabel(text = label, gutter = true)
+                CommitTextField(
                     value = value,
                     placeholder = placeholder,
-                    onValueChange = onValueChange,
-                    enabled = enabled,
+                    onCommit = onCommit,
+                    readOnly = !enabled,
                     modifier = Modifier.weight(weight = 1f),
                 )
                 ChooseButton(onChoose = onChoose, enabled = enabled, reason = chooseDisabledReason)
             }
         } else {
-            Text(text = label, style = MaterialTheme.typography.caption, color = TextMuted)
+            FieldLabel(text = label)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
             ) {
-                PlainTextField(
+                CommitTextField(
                     value = value,
                     placeholder = placeholder,
-                    onValueChange = onValueChange,
-                    enabled = enabled,
+                    onCommit = onCommit,
+                    readOnly = !enabled,
                     modifier = Modifier.weight(weight = 1f),
                 )
                 ChooseButton(onChoose = onChoose, enabled = enabled, reason = chooseDisabledReason)
             }
         }
         if (onChoose != null && chooseDisabledReason != null) {
-            Text(
-                text = chooseDisabledReason,
-                style = MaterialTheme.typography.caption,
-                color = TextMuted,
-            )
+            Text(text = chooseDisabledReason, style = WorkbenchType.small, color = TextSecondary)
         }
     }
 }
@@ -118,55 +95,16 @@ internal fun PathField(
  * Disabled rather than hidden, for the reason `OrderedListEditor.IconAction` already records: a control
  * that disappears leaves the reader working out whether the gesture is impossible or they mis-aimed.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Suppress("FunctionNaming")
 @Composable
 internal fun ChooseButton(onChoose: (() -> Unit)?, enabled: Boolean, reason: String?) {
     val choose = onChoose ?: return
-    val usable = enabled && reason == null
-
     val button = @Composable {
-        Text(
-            text = "Choose…",
-            style = MaterialTheme.typography.caption,
-            color = if (usable) PrimaryBlue else TextMuted,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .clip(shape = RoundedCornerShape(size = 6.dp))
-                .background(color = BgElevated)
-                .border(
-                    width = 1.dp,
-                    color = if (usable) PrimaryBlue.copy(alpha = BORDER_ALPHA) else BorderColor,
-                    shape = RoundedCornerShape(size = 6.dp),
-                )
-                .clickable(enabled = usable, onClick = choose)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+        SecondaryButton(text = "Choose…", onClick = choose, enabled = enabled && reason == null)
     }
-
     if (reason == null) {
         button()
         return
     }
-    TooltipArea(tooltip = { HoverHint(text = reason) }) { button() }
+    WithTooltip(text = reason, modifier = Modifier) { button() }
 }
-
-@Suppress("FunctionNaming")
-@Composable
-private fun HoverHint(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.caption,
-        color = TextMuted,
-        modifier = Modifier
-            .clip(shape = RoundedCornerShape(size = 6.dp))
-            .background(color = BgElevated)
-            .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 6.dp))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-    )
-}
-
-/** Matches `InspectorParts.LABEL_GUTTER`, so a path field lines up with the fields above it. */
-private val LABEL_GUTTER: Dp = 96.dp
-private const val BORDER_ALPHA: Float = 0.45f

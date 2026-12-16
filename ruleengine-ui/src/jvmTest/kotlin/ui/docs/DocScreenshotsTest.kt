@@ -17,6 +17,7 @@ import ui.AppCloseController
 import ui.AppTheme
 import ui.Bg
 import ui.RuleEditor
+import ui.settings.InMemoryPreferencesFactory
 import ui.theme.ThemeController
 import java.io.File
 import javax.imageio.ImageIO
@@ -46,6 +47,8 @@ class DocScreenshotsTest {
         if (System.getProperty("docScreenshots").isNullOrBlank()) return
 
         outputDir.mkdirs()
+        // Earlier tests in this JVM may have stored an open Inspector or a dock height.
+        InMemoryPreferencesFactory.resetUserRoot()
 
         runDesktopComposeUiTest(width = WIDTH, height = HEIGHT) {
             setContent {

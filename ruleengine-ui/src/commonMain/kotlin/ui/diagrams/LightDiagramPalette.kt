@@ -4,40 +4,36 @@ import androidx.compose.ui.graphics.Color
 import ui.diagrams.model.DiagramPalette
 import ui.theme.LightPalette
 
-/**
- * Light counterpart of [DarkDiagramPalette]: same hue roles on tinted light surfaces.
- *
- * The label and surface colours are read from [LightPalette] rather than restated, because they were
- * copies of it to the digit — a diagram drawn in colours the rest of the light UI has since moved
- * away from reads as a bug. What stays literal are the per-node-kind fills and borders, which the
- * app palette has no equivalent for, and `labelOp`, a deliberately darker amber than
- * [LightPalette.accentOrange] so an operator holds up against a pale node fill.
- *
- * [DarkDiagramPalette] deliberately does *not* do this: it is GitHub-dark-inspired and diverges from
- * the app's dark theme, with only its two purples coinciding.
- */
+// The diagram-only CSS variables of `.graphCanvas` in workbench.css; everything else is read from [LightPalette].
+private val blueBg = Color(0xFFE9F1FF)
+private val frame = Color(0xFFA3BDE5)
+private val blue = Color(0xFF285AA5)
+private val wire = Color(0xFF8E9BB3)
+
+/** Light diagram colours. NOT has no box of its own in the prototype, so it takes the amber tag tone. */
 internal val LightDiagramPalette = DiagramPalette(
-    diagramBg = Color(0xFFF6F8FA),
-    nodeBgRule = Color(0xFFEFF4FF),
-    nodeBgAnd = Color(0xFFEDF3FF),
-    nodeBgOr = Color(0xFFEAF7EF),
-    nodeBgNot = Color(0xFFFDEEEE),
+    diagramBg = LightPalette.bg,
+    nodeBgRule = blueBg,
+    nodeBgAnd = blueBg,
+    nodeBgOr = LightPalette.goodWash,
+    nodeBgNot = LightPalette.warnWash,
     nodeBgCondition = LightPalette.bgSurface,
-    nodeBgActions = Color(0xFFF3EFFE),
-    borderRule = Color(0xFFC7D9FB),
-    borderAnd = Color(0xFF9EC1F7),
-    borderOr = Color(0xFF9BD8B0),
-    borderNot = Color(0xFFF0B4B4),
+    nodeBgActions = LightPalette.bgSurface,
+    borderRule = frame,
+    borderAnd = frame,
+    borderOr = LightPalette.accentGreen.copy(alpha = 0.38f),
+    borderNot = LightPalette.accentOrange,
     borderCondition = LightPalette.borderColor,
-    borderActions = Color(0xFFC9B8F5),
-    lineColor = Color(0xFFC4CBD6),
-    labelRule = LightPalette.primaryBlue,
-    labelAnd = LightPalette.primaryBlueDim,
+    borderActions = LightPalette.borderColor,
+    lineColor = wire,
+    labelRule = blue,
+    labelAnd = blue,
     labelOr = LightPalette.accentGreen,
-    labelNot = LightPalette.accentRed,
+    labelNot = LightPalette.accentOrange,
     labelActions = LightPalette.accentPurple,
-    labelField = LightPalette.accentCyan,
-    labelOp = Color(0xFFB45309),
+    labelField = blue,
+    labelOp = LightPalette.accentOrange,
+    operatorBg = LightPalette.warnWash,
     labelValue = LightPalette.accentGreen,
     labelActionName = LightPalette.accentPurple,
     labelArg = LightPalette.textPrimary,

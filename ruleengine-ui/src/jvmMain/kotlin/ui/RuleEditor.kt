@@ -1,7 +1,10 @@
 package ui
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -9,12 +12,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import ruleengine.core.errors.Severity
+import ruleengine.dsl.ast.rule.RuleAst
 import ruleengine.dsl.parser.Parser
 import ui.actions.ActionSchemaYamlBridge
 import ui.actions.hasValidationIssues
@@ -24,24 +29,37 @@ import ui.builder.model.BuilderRule
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.catalog.CatalogActionInfo
 import ui.builder.model.mutable.BuilderEditorState
+import ui.builder.outline.InlineEditorHeader
+import ui.components.feedback.ToastHost
+import ui.diagrams.model.RuleSource
 import ui.dock.DockController
 import ui.editor.rules.RuleEditorState
 import ui.editor.rules.model.StatusKind
+import ui.editor.rules.parseRulesOrNull
 import ui.editor.rules.sections.DiagnosticsSection
 import ui.editor.rules.sections.DiscardAllFilesEditsDialog
 import ui.editor.rules.sections.StatusBarSection
 import ui.editor.rules.sections.TopBarSection
+import ui.editor.rules.sections.showsInspectorToggle
 import ui.editor.yaml.SyncModelAndYaml
+import ui.manifest.ManifestYamlBridge
+import ui.manifest.model.ManifestEditorState
 import ui.project.ProjectWorkspace
 import ui.project.dialog.ProjectDialogHost
 import ui.project.manifest.manifestEntrySelection
 import ui.project.manifest.toEditorState
 import ui.schema.FieldSchemaYamlBridge
 import ui.schema.hasValidationIssues
+import ui.schema.model.FieldReadersModel
 import ui.settings.SettingsController
 import ui.settings.SettingsPersistence
 import ui.settings.SettingsScreen
 import ui.tester.RuleTestController
+import ui.theme.ThemeController
+import ui.theme.ThemePersistence
+import ui.theme.dimens.ResponsiveDimens
+import ui.theme.dimens.ShellDimens
+import ui.theme.dimens.SurfaceDimens
 import ui.workbench.AppAreaIconRail
 import ui.workbench.RightPanelController
 import ui.workbench.RightPanelPersistence
@@ -62,6 +80,9 @@ import ui.workbench.catalogActionsFrom
 import ui.workbench.catalogFieldsFrom
 import ui.workbench.catalogRulesFrom
 import ui.workbench.diagram.ExpandedDiagramWindow
+import ui.workbench.earlierVariablesFrom
+import ui.workbench.fieldReadersFrom
+import ui.workbench.history.WorkbenchNavigator
 import ui.workbench.inspector.BuilderNodeInspector
 import ui.workbench.inspectorSelectionFor
 import ui.workbench.model.CanvasSelection
@@ -72,12 +93,14 @@ import ui.workbench.model.mode.ActionMode
 import ui.workbench.model.mode.AppArea
 import ui.workbench.model.mode.RuleMode
 import ui.workbench.model.mode.SchemaMode
+import ui.workbench.readingRulesOf
 import ui.workbench.rules.ruleTreeFilesFrom
 import ui.workbench.rules.toViewMode
 import ui.workbench.uiDiagnosticsFrom
 import ui.workbench.workspace.RuleContextPanel
-import ui.workbench.workspace.WorkspaceLayout
+import ui.workbench.workspace.WorkspaceCrumbs
 import ui.workbench.workspace.WorkspaceScopes
+import java.nio.file.Path
 
 // ── Main composable ───────────────────────────────────────────────────────────
 
@@ -86,9 +109,34 @@ import ui.workbench.workspace.WorkspaceScopes
 // derivations that feed the slots, and one call filling those slots — and it does not compress
 // further without hiding the layout behind indirection that makes it harder to read, not easier.
 // `CyclomaticComplexMethod` was suppressed here too and is no longer needed.
+@Composable
+actual fun RuleEditor(
+    closeController: AppCloseController,
+    saveController: AppSaveController,
+    historyController: AppHistoryController,
+    launchWindowWidth: Dp?,
+) {
+    RuleEditorScreen(
+        closeController = closeController,
+        saveController = saveController,
+        historyController = historyController,
+        launchWindowWidth = launchWindowWidth,
+    )
+}
+
+/**
+ * [RuleEditor] with the Open Project dialog replaceable, so a flow test can open a project from disk the
+ * way a user does, without a native dialog.
+ */
 @Suppress("LongMethod")
 @Composable
-actual fun RuleEditor(closeController: AppCloseController, saveController: AppSaveController) {
+internal fun RuleEditorScreen(
+    closeController: AppCloseController,
+    saveController: AppSaveController,
+    historyController: AppHistoryController,
+    launchWindowWidth: Dp?,
+    chooseManifestToOpen: () -> Path? = { pickProjectManifestPath() },
+) {
     val scope = rememberCoroutineScope()
 
     // Root workbench state (navigation, selection, panel tabs).
@@ -104,12 +152,12 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
     // after the first composition, so a restored-open panel would render collapsed for one frame.
     val state = remember {
         RuleEditorState(scope = scope).also { editorState ->
-            editorState.rightPanelExpanded.value = RightPanelPersistence.loadExpanded()
+            editorState.rightPanelExpanded.value = panelOpenAtLaunch(launchWindowWidth = launchWindowWidth)
         }
     }
 
     // Owns the project on disk: open, new, save, and linking shared schema/action files.
-    val workspace = remember { ProjectWorkspace(state = state) }
+    val workspace = remember { ProjectWorkspace(state = state, chooseManifestToOpen = chooseManifestToOpen) }
 
     DisposableEffect(key1 = closeController, key2 = workspace) {
         closeController.onCloseRequested = workspace::requestClose
@@ -145,7 +193,17 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
     // Created by remember with no keys, so the controller and its caret-visible run state live for
     // the whole window session exactly as the `remember { mutableStateOf(...) }` it replaces did.
     val testController = remember { RuleTestController(state = state, scope = scope) }
-    var testInputState by testController.input
+    val testInputState by testController.input
+    // C-20 "stale": a result describes the entry it ran against, so any edit of the entry clears it.
+    LaunchedEffect(
+        state.selectedManifestEntry.value,
+        state.ruleValue.value.text,
+        state.schemaText.value,
+        state.actionSchemaText.value,
+        state.manifestText.value,
+    ) {
+        testController.entryChanged()
+    }
 
     // ── Parsed rules of the open file, for the builder and the rule roster ─────
     val diagramRulesForWindow = remember(key1 = state.ruleValue.value.text) {
@@ -191,7 +249,9 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
         )
     }
 
-    LaunchedEffect(key1 = allBuilderRules) {
+    // While nothing parses every keystroke counts: a rule changed after the first break must go read-only too.
+    val unparsedText = state.ruleValue.value.text.takeIf { diagramRulesForWindow.isEmpty() }
+    LaunchedEffect(key1 = allBuilderRules, key2 = unparsedText) {
         builderRules.rebuildStateMap(rules = allBuilderRules)
     }
 
@@ -200,31 +260,66 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
     // ── Catalog data derived from parsed schema/actions/rules ─────────────────
     // The remember keys stay here on purpose: they are what decides when each list goes stale, and
     // catalogRules deliberately does not key on the diagnostics it reads.
-    // Keyed on the parsed rules as well as on the schema: the inspector's usage count is a fact about
-    // the rules, so it has to go stale when they change.
-    val catalogFields = remember(
-        key1 = state.parsedSchema.value,
-        key2 = state.activeScope,
-        key3 = diagramRulesForWindow,
-    ) {
-        catalogFieldsFrom(schema = state.ruleSchema, rules = diagramRulesForWindow)
-    }
     val builderCatalogFields = remember(key1 = state.parsedSchema.value, key2 = state.activeScope) {
         builderCatalogFieldsFrom(schema = state.ruleSchema)
     }
     // Variables in scope depend on which rule is open, so this keys on the selected rule as well as
     // on the entry's text. Appended to the schema fields so every operand picker offers them without
     // a second catalog to thread through the tree.
-    val builderCatalogVariables = remember(
-        key1 = state.selectedManifestEntry.value,
-        key2 = state.ruleValue.value.text,
-        key3 = activeBuilderEditorState.ruleId,
+    // The open buffer, not the saved file: a variable has to reach the operand picker as soon as its
+    // row is added, not once the file is written.
+    // The manifest and the working copy too: a file added to the entry counts at once.
+    val entryRuleTexts = remember(
+        state.selectedManifestEntry.value,
+        state.ruleValue.value.text,
+        state.parsedManifest.value,
+        state.inMemoryRuleFiles.value,
     ) {
+        state.ruleTextsForCurrentEntryWithOpenBuffer()
+    }
+    // Parsed once; null = does not parse, which the readers below must tell apart from "no rules".
+    val entryParses = remember(key1 = entryRuleTexts) {
+        entryRuleTexts.map { (path, text) -> path to parseRulesOrNull(text = text) }
+    }
+    val entryRuleFiles = remember(key1 = entryParses) {
+        entryParses.map { (path, rules) -> RuleSource(relativePath = path, rules = rules.orEmpty()) }
+    }
+    val builderCatalogVariables = remember(key1 = entryRuleFiles, key2 = activeBuilderEditorState.ruleId) {
         builderCatalogVariablesFrom(
-            // The open buffer, not the saved file: a variable has to reach the operand picker as
-            // soon as its row is added, not once the file is written.
-            files = state.parsedRuleFilesForCurrentEntryWithOpenBuffer(),
+            files = entryRuleFiles,
             uptoRuleId = activeBuilderEditorState.ruleId.takeIf { it.isNotBlank() },
+        )
+    }
+    val earlierVariables = remember(key1 = entryRuleFiles, key2 = activeBuilderEditorState.ruleId) {
+        earlierVariablesFrom(
+            files = entryRuleFiles,
+            uptoRuleId = activeBuilderEditorState.ruleId.takeIf { it.isNotBlank() },
+        )
+    }
+    // Who reads a field or emits an action is a fact about the whole entry, not the file on screen: a
+    // count from the open file alone let a field read in another file be deleted.
+    val lastGoodRules = remember(state.selectedManifestEntry.value, state.manifestBaseDir.value) {
+        mutableMapOf<String, List<RuleAst>>()
+    }
+    val readingRules = remember(key1 = entryParses) {
+        readingRulesOf(parses = entryParses, lastGood = lastGoodRules, savedText = state::savedRuleText)
+    }
+    val entryRules = readingRules.rules
+    val fieldReaders = remember(key1 = readingRules, key2 = state.parsedSchema.value, key3 = state.activeScope) {
+        // The document schema and scope, not `ruleSchema`: the Schema area names fields by document path.
+        fieldReadersFrom(rules = entryRules, schema = state.parsedSchema.value, scope = state.activeScope)
+    }
+    val catalogFields = remember(
+        key1 = state.parsedSchema.value,
+        key2 = state.activeScope,
+        key3 = entryRules,
+    ) {
+        catalogFieldsFrom(schema = state.parsedSchema.value, rules = entryRules, scope = state.activeScope)
+    }
+    val fieldReadersModel = remember(catalogFields, fieldReaders, readingRules.unparsableFile) {
+        FieldReadersModel(
+            byPath = catalogFields.associate { field -> field.id to emptyList<String>() } + fieldReaders,
+            unparsableFile = readingRules.unparsableFile,
         )
     }
     // `withVariables` rather than list concatenation: a plain `+` yields a List and would drop the
@@ -232,8 +327,8 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
     val builderFieldsAndVariables = remember(key1 = builderCatalogFields, key2 = builderCatalogVariables) {
         builderCatalogFields.withVariables(variables = builderCatalogVariables)
     }
-    val catalogActions = remember(key1 = state.parsedActionSchema.value, key2 = diagramRulesForWindow) {
-        catalogActionsFrom(actions = state.parsedActionSchema.value, rules = diagramRulesForWindow)
+    val catalogActions = remember(key1 = state.parsedActionSchema.value, key2 = entryRules) {
+        catalogActionsFrom(actions = state.parsedActionSchema.value, rules = entryRules)
     }
     val builderCatalogActions = remember(key1 = state.parsedActionSchema.value) {
         builderCatalogActionsFrom(actions = state.parsedActionSchema.value)
@@ -290,12 +385,36 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
         )
     }
 
+    val showRefusal: (String) -> Unit = { message -> state.refuse(msg = message, kind = StatusKind.ERROR) }
+
+    val navigator = remember {
+        WorkbenchNavigator(
+            state = state,
+            workspace = workspace,
+            builderRules = builderRules,
+            viewModel = workbenchViewModel,
+            canvasScroll = ScrollState(initial = 0),
+            onSkipped = showRefusal,
+        )
+    }
+    DisposableEffect(key1 = historyController, key2 = navigator) {
+        historyController.onBack = navigator::back
+        historyController.onForward = navigator::forward
+        historyController.canBack = { navigator.canBack }
+        onDispose {
+            historyController.onBack = null
+            historyController.onForward = null
+            historyController.canBack = { false }
+        }
+    }
+
     // Guarded on the area, not fired unconditionally: a field or action selected in the Schema or
     // Actions area has to survive until the user comes back to the rules, and re-entering the Rules
     // area is what puts the rule back. Within the Rules area a rule change deliberately does replace
-    // a selected condition — that condition belonged to the rule just left.
+    // a selected condition — that condition belonged to the rule just left. While a location is being
+    // restored, `settle` writes the selection instead.
     LaunchedEffect(key1 = inspectorSelection.ruleId, key2 = workbenchState.appArea) {
-        if (workbenchState.appArea == AppArea.RULES) {
+        if (workbenchState.appArea == AppArea.RULES && navigator.pending == null) {
             workbenchViewModel.dispatch(
                 action = WorkbenchAction.SelectRule(ruleId = inspectorSelection.ruleId),
             )
@@ -351,9 +470,20 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
         workbenchViewModel.dispatch(action = WorkbenchAction.SelectInspectorItem(item = item))
     }
     val applyBuilderDsl: (String) -> Unit = { newDsl ->
-        builderRules.applyDsl(ruleId = activeBuilderEditorState.ruleId, newDsl = newDsl)
+        builderRules.applyDsl(ruleId = activeBuilderEditorState.ruleId, newDsl = newDsl)?.let(showRefusal)
     }
-    val showBuilderMessage: (String) -> Unit = { message -> state.setStatus(msg = message, kind = StatusKind.ERROR) }
+    LaunchedEffect(key1 = navigator.pending, key2 = activeBuilderEditorState.ruleId, key3 = workbenchState.appArea) {
+        navigator.settle(activeRuleId = activeBuilderEditorState.ruleId)
+    }
+    // A move held up by an unsaved-work question goes on, or is taken back, once the question is answered.
+    LaunchedEffect(
+        workspace.dialog.value,
+        state.pendingRuleFileSwitch.value,
+        state.selectedManifestEntry.value,
+        state.selectedManifestRuleFile.value,
+    ) {
+        navigator.resumeGuarded()
+    }
 
     ProjectDialogHost(workspace = workspace)
     DiscardAllFilesEditsDialog(state = state)
@@ -362,26 +492,30 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
         topBar = {
             TopBarSection(
                 workspace = workspace,
+                manifestName = state.parsedManifest.value?.name,
+                canBack = navigator.canBack,
+                canForward = navigator.canForward,
+                onBack = navigator::back,
+                onForward = navigator::forward,
                 entrySelection = manifestEntrySelection(
                     session = workspace.session.value,
                     parsedManifest = state.parsedManifest.value,
                     selectedEntryId = state.selectedManifestEntry.value,
                 ),
-                onManageEntries = {
-                    workbenchViewModel.dispatch(
-                        action = WorkbenchAction.SelectAppArea(area = AppArea.MANIFEST),
-                    )
-                },
+                onSelectEntry = navigator::selectEntry,
+                onAddEntry = navigator::addEntry,
                 inspectorOpen = rightPanel.isInspectorOpen,
+                showInspectorToggle = showsInspectorToggle(
+                    area = workbenchState.appArea,
+                    ruleMode = workbenchState.ruleMode,
+                ),
                 onToggleInspector = rightPanel::toggleInspector,
             )
         },
         iconRail = {
             AppAreaIconRail(
                 selectedArea = workbenchState.appArea,
-                onAreaSelected = { area ->
-                    workbenchViewModel.dispatch(action = WorkbenchAction.SelectAppArea(area = area))
-                },
+                onAreaSelected = { area -> navigator.showArea(area = area) },
                 modifier = Modifier.fillMaxHeight(),
             )
         },
@@ -404,9 +538,7 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                     ruleTreeFiles = ruleTreeFiles,
                     // A gesture the Builder refuses — emptying a `when`, or promoting a row whose
                     // operator has no value-expression form — says why here rather than doing nothing.
-                    onBuilderMessage = { message ->
-                        state.setStatus(msg = message, kind = StatusKind.ERROR)
-                    },
+                    onBuilderMessage = showRefusal,
                     // The canvas highlights whatever the Inspector is pointed at, and moves it. Both
                     // read the one selection the workbench already holds, so they cannot disagree.
                     selectedNodeId = canvasSelection.nodeId,
@@ -420,7 +552,7 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                         selectItem(InspectorItem.Statement(branch = branch, statementId = statementId))
                     },
                     testInputState = testInputState,
-                    onTestInputStateChange = { testInputState = it },
+                    onTestInputStateChange = testController::update,
                     testController = testController,
                     hasErrors = hasErrors,
                     dock = dock,
@@ -434,9 +566,10 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                             builderActions = catalogActions,
                             onSelectItem = selectItem,
                             onDslChange = applyBuilderDsl,
-                            onMessage = showBuilderMessage,
+                            onMessage = showRefusal,
                         )
                     },
+                    navigator = navigator,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -450,15 +583,19 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                     expandedDiagramRules = expandedDiagramRules,
                     dock = dock,
                     selectedFieldId = canvasSelection.fieldId,
-                    // One count per dotted path, from the same catalog the Inspector reads, so the row's
-                    // tag and the delete guard cannot disagree about who reads a field.
-                    readBy = catalogFields.associate { field -> field.id to field.usages },
-                    onMessage = { message -> state.setStatus(msg = message, kind = StatusKind.ERROR) },
+                    // The rules reading each dotted path, from the same walk as the Inspector's count, so
+                    // the row's tag and the delete guard cannot disagree; every declared field has a key.
+                    readBy = fieldReadersModel,
+                    onMessage = showRefusal,
                     modifier = Modifier.fillMaxSize(),
                     onInspectField = { fieldId ->
                         workbenchViewModel.dispatch(
                             action = WorkbenchAction.SelectField(fieldId = fieldId),
                         )
+                        rightPanel.showInspector()
+                    },
+                    onSelectCheck = { fieldId ->
+                        navigator.select(item = InspectorItem.Field(id = fieldId))
                         rightPanel.showInspector()
                     },
                 )
@@ -474,12 +611,17 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                     dock = dock,
                     selectedActionName = canvasSelection.actionName,
                     emittedBy = catalogActions.associate { action -> action.name to action.usages },
-                    onMessage = { message -> state.setStatus(msg = message, kind = StatusKind.ERROR) },
+                    unparsableFile = readingRules.unparsableFile,
+                    onMessage = showRefusal,
                     modifier = Modifier.fillMaxSize(),
                     onInspectAction = { actionName ->
                         workbenchViewModel.dispatch(
                             action = WorkbenchAction.SelectAction(actionName = actionName),
                         )
+                        rightPanel.showInspector()
+                    },
+                    onSelectCheck = { actionName ->
+                        navigator.select(item = InspectorItem.Action(name = actionName))
                         rightPanel.showInspector()
                     },
                 )
@@ -507,13 +649,13 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                     },
                     // The manifest's whole job is to point at the other three files, so its paths point
                     // back: clicking one is how you get to what it names.
-                    onOpenSchema = {
-                        workbenchViewModel.dispatch(action = WorkbenchAction.SelectAppArea(area = AppArea.SCHEMA))
-                    },
-                    onOpenActions = {
-                        workbenchViewModel.dispatch(action = WorkbenchAction.SelectAppArea(area = AppArea.ACTIONS))
-                    },
+                    onOpenSchema = { navigator.showArea(area = AppArea.SCHEMA) },
+                    onOpenActions = { navigator.showArea(area = AppArea.ACTIONS) },
+                    onOpenRuleFile = { path -> navigator.openRuleFile(relativePath = path) },
+                    onOpenRule = { path, ruleId -> navigator.openRule(relativePath = path, ruleId = ruleId) },
                     modifier = Modifier.fillMaxSize(),
+                    onSelectEntry = navigator::selectEntry,
+                    onAddEntry = navigator::addEntry,
                 )
 
                 AppArea.SAMPLES -> SamplesAreaContent(
@@ -521,6 +663,11 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                     workspace = workspace,
                     scope = scope,
                     onSampleApplied = {
+                        workbenchViewModel.dispatch(
+                            action = WorkbenchAction.SelectAppArea(area = AppArea.RULES),
+                        )
+                    },
+                    onReturnToWorkspace = {
                         workbenchViewModel.dispatch(
                             action = WorkbenchAction.SelectAppArea(area = AppArea.RULES),
                         )
@@ -538,6 +685,11 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                             persist = SettingsPersistence::saveAutoCompleteShortcut,
                         )
                     },
+                    isDark = ThemeController.isDark,
+                    onToggleTheme = {
+                        ThemeController.isDark = !ThemeController.isDark
+                        ThemePersistence.saveIsDark(isDark = ThemeController.isDark)
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -549,16 +701,27 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                     RuleContextPanel(
                         ruleId = activeBuilderEditorState.ruleId,
                         testInput = testInputState,
-                        onJsonChange = { json -> testInputState = testInputState.copy(inputJson = json) },
-                        onRun = { testController.run(ruleText = state.ruleValue.value.text) },
+                        onJsonChange = testController::inputChanged,
+                        onRun = { testController.run(ruleText = state.ruleValue.value.text, explainRefusal = true) },
                         onLoadJson = { testController.loadInputJson() },
                         scope = WorkspaceScopes.of(
                             state = activeBuilderEditorState,
                             item = workbenchState.selectedInspectorItem,
                             catalog = builderFieldsAndVariables,
+                            earlierVariables = earlierVariables,
                         ),
                         expanded = state.rightPanelExpanded.value,
                         onToggleExpanded = rightPanel::toggleExpanded,
+                        runsWholeEntry = state.selectedManifestRuleFile.value == null,
+                        refusal = testController.refusal.value,
+                        onDismissRefusal = testController::dismissRefusal,
+                        onViewTrace = {
+                            workbenchViewModel.dispatch(action = WorkbenchAction.SelectRuleMode(mode = RuleMode.TEST))
+                        },
+                        onOpenSchema = { navigator.showArea(area = AppArea.SCHEMA) },
+                        onOpenProducer = { variable ->
+                            navigator.openRule(relativePath = variable.producerFile, ruleId = variable.producerRuleId)
+                        },
                     )
                 },
                 workbenchPanel = {
@@ -570,20 +733,20 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                         catalogFields = catalogFields,
                         catalogActions = catalogActions,
                         catalogRules = catalogRules,
+                        fieldReaders = fieldReadersModel,
                         builderEditorState = activeBuilderEditorState,
                         ruleStates = builderStateMap,
                         builderFields = builderFieldsAndVariables,
                         // The Inspector edits, so it writes rule text the same way the canvas does.
                         onBuilderDslChange = { newDsl ->
                             builderRules.applyDsl(ruleId = activeBuilderEditorState.ruleId, newDsl = newDsl)
+                                ?.let(showRefusal)
                         },
-                        onBuilderMessage = { message ->
-                            state.setStatus(msg = message, kind = StatusKind.ERROR)
-                        },
+                        onBuilderMessage = showRefusal,
                         onSelectInspectorItem = { item ->
                             workbenchViewModel.dispatch(action = WorkbenchAction.SelectInspectorItem(item = item))
                         },
-                        manifestState = workspace.session.value?.toEditorState(),
+                        manifestState = manifestShownInInspector(workspace = workspace, state = state),
                         onManifestChange = { edited -> workspace.applyManifestEditorState(edited = edited) },
                         activeEntryId = workspace.session.value?.activeEntryId,
                         // The document schema, not `ruleSchema`: a scope names a field of the file as written.
@@ -595,17 +758,31 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
                         chooseManifestPathDisabledReason = workspace.chosenPathBlockedReason,
                         uiDiagnostics = inspectorSelection.diagnostics,
                         testInputState = testInputState,
-                        onTestInputStateChange = { testInputState = it },
+                        onTestInputStateChange = testController::update,
                         testController = testController,
                         onToggleExpanded = rightPanel::toggleExpanded,
+                        onOpenCode = {
+                            workbenchViewModel.dispatch(action = WorkbenchAction.SelectRuleMode(mode = RuleMode.CODE))
+                        },
+                        onEditInVisual = navigator::openRuleInBuilder,
                     )
                 },
             )
         },
         bottomBar = {
-            BottomBarContent(state = state, workspace = workspace, showDiagnostics = !inRuleWorkspace)
+            BottomBarContent(
+                state = state,
+                workspace = workspace,
+                showDiagnostics = !inRuleWorkspace,
+                area = workbenchState.appArea,
+                // The buffer's own parse, the one the navigator lists, so the footer never counts differently.
+                ruleCount = diagramRulesForWindow.size,
+            )
         },
-        rightPanelWidth = rightPanelWidthOf(state = state, contextColumn = inRuleWorkspace),
+        rightPanelWidth = { window ->
+            rightPanelWidthOf(state = state, contextColumn = inRuleWorkspace, window = window)
+        },
+        rightPanelMayOverlay = state.rightPanelExpanded.value,
         onRightPanelResize = rightPanelResizeOf(
             state = state,
             controller = rightPanel,
@@ -613,11 +790,25 @@ actual fun RuleEditor(closeController: AppCloseController, saveController: AppSa
         ),
     )
 
+    // Over the shell: RuleEditor sits in the window's Surface, a Box, so this layer stacks above the screen.
+    Box(
+        modifier = Modifier.fillMaxSize().padding(bottom = SurfaceDimens.TOAST_BOTTOM),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        ToastHost(state = state.toast)
+    }
+
     // ── Expanded diagram window ───────────────────────────────────────────────
-    // Opened via the "Expand" action in diagram mode.
+    // Opened by "Expand" in the diagram toolbar (DiagramToolsBar), which owns Expand and Restore.
     // Shares the same diagramRules state so it updates live while editing.
     if (state.showExpandedDiagram.value) {
-        ExpandedDiagramWindow(state = state, rules = expandedDiagramRules)
+        ExpandedDiagramWindow(
+            state = state,
+            rules = expandedDiagramRules,
+            chosenRuleId = activeBuilderEditorState.ruleId.ifBlank { null },
+            onOpenCondition = navigator::openCondition,
+            onOpenRule = navigator::openRuleInBuilder,
+        )
     }
 }
 
@@ -639,6 +830,13 @@ private fun InlineBuilderEditor(
 ) {
     if (item == null) {
         return
+    }
+    WorkspaceCrumbs.editorTitle(state = builderState, item = item)?.let { title ->
+        InlineEditorHeader(
+            title = title,
+            part = WorkspaceCrumbs.editorPart(state = builderState, item = item),
+            onDone = { onSelectItem(InspectorItem.Rule(id = builderState.ruleId)) },
+        )
     }
     BuilderNodeInspector(
         item = item,
@@ -670,22 +868,39 @@ private fun RightPanelContent(
  * bar's counter and the drawer's Checks tab — so it leaves out the strip that would list them a second time.
  */
 @Composable
-private fun BottomBarContent(state: RuleEditorState, workspace: ProjectWorkspace, showDiagnostics: Boolean) {
+private fun BottomBarContent(
+    state: RuleEditorState,
+    workspace: ProjectWorkspace,
+    showDiagnostics: Boolean,
+    area: AppArea,
+    ruleCount: Int,
+) {
     if (showDiagnostics) {
         DiagnosticsSection(state = state)
     }
-    StatusBarSection(state = state, workspace = workspace)
+    StatusBarSection(state = state, workspace = workspace, area = area, ruleCount = ruleCount)
 }
 
 /**
- * How wide the right panel is: the dragged width while open, the icon strip's width while closed — and
- * in the rule workspace, the context column's fixed width.
+ * The stored open state, but closed in a window narrower than 1140 dp (`panel = innerWidth >= 1140` in the
+ * prototype). Not saved, so the next, wider launch opens it again; an unknown width keeps the stored state.
  */
-private fun rightPanelWidthOf(state: RuleEditorState, contextColumn: Boolean): Dp {
+private fun panelOpenAtLaunch(launchWindowWidth: Dp?): Boolean {
+    val wideEnough = launchWindowWidth == null || launchWindowWidth >= ShellDimens.PANEL_OPEN_DEFAULT_MIN_WIDTH
+    return RightPanelPersistence.loadExpanded() && wideEnough
+}
+
+/**
+ * How wide the right panel is: the dragged width while open (`asideWidth` of the window until the user drags
+ * it, D-8), the icon strip's width while closed — and in the rule workspace, the context column's
+ * `asideWidth`, or nothing while it is hidden (D-7: no folded strip).
+ */
+private fun rightPanelWidthOf(state: RuleEditorState, contextColumn: Boolean, window: DpSize): Dp {
     return when {
+        !state.rightPanelExpanded.value && contextColumn -> Dp(value = 0f)
         !state.rightPanelExpanded.value -> COLLAPSED_PANEL_WIDTH
-        contextColumn -> WorkspaceLayout.CONTEXT_WIDTH
-        else -> state.rightPanelWidth.value.dp
+        contextColumn -> ResponsiveDimens.asideWidth(window = window)
+        else -> state.rightPanelWidth.value?.dp ?: ResponsiveDimens.asideWidth(window = window)
     }
 }
 
@@ -697,7 +912,7 @@ private fun rightPanelWidthOf(state: RuleEditorState, contextColumn: Boolean): D
  * Null while collapsed: a collapsed panel is an icon strip with one correct width, and a handle that
  * silently refuses to move is worse than no handle at all.
  *
- * Every delta goes through [RightPanelController.setWidth] rather than to the state, so the clamp that
+ * Every new width goes through [RightPanelController.setWidth] rather than to the state, so the clamp that
  * keeps the width usable is applied in one place — see `RightPanelWidthTest`.
  */
 private fun rightPanelResizeOf(
@@ -709,8 +924,14 @@ private fun rightPanelResizeOf(
     if (!state.rightPanelExpanded.value || contextColumn) {
         return null
     }
-    return { delta -> controller.setWidth(value = state.rightPanelWidth.value + delta.value) }
+    return { width -> controller.setWidth(value = width.value) }
 }
 
 /** The icon strip's width when the right panel is closed — wide enough for its vertical tab labels. */
 private val COLLAPSED_PANEL_WIDTH = 56.dp
+
+/** A sample has no session; its manifest is shown anyway, and a change to it is refused with the reason. */
+private fun manifestShownInInspector(workspace: ProjectWorkspace, state: RuleEditorState): ManifestEditorState {
+    workspace.session.value?.let { session -> return session.toEditorState() }
+    return ManifestYamlBridge.fromYaml(yaml = state.manifestText.value).copy(isReadOnly = true)
+}

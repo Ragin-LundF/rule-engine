@@ -10,6 +10,7 @@ import ui.builder.selection.SelectionResolver
 import ui.builder.selection.SelectionTarget
 import ui.workbench.model.InspectorItem
 import ui.workbench.model.workspace.ContextScope
+import ui.workbench.model.workspace.EarlierVariable
 
 /**
  * What a name can refer to at the current selection — the context column's "in scope here".
@@ -23,11 +24,17 @@ object WorkspaceScopes {
     /** The variable prefix, which is how the catalog tells a published variable from a field. */
     private const val VARIABLE_PREFIX = "$"
 
-    fun of(state: BuilderEditorState, item: InspectorItem?, catalog: BuilderCatalog): ContextScope {
+    /** [earlierVariables] are listed with their producer in the record's scope only. */
+    fun of(
+        state: BuilderEditorState,
+        item: InspectorItem?,
+        catalog: BuilderCatalog,
+        earlierVariables: List<EarlierVariable>,
+    ): ContextScope {
         val scope = resolvedScope(state = state, item = item, catalog = catalog)
-            ?: return recordScope(catalog = catalog)
+            ?: return recordScope(catalog = catalog, earlierVariables = earlierVariables)
         if (scope.catalog == catalog && scope.prefix.isEmpty()) {
-            return recordScope(catalog = catalog)
+            return recordScope(catalog = catalog, earlierVariables = earlierVariables)
         }
         // A segment is picked from the members at the end of the segments in front of it.
         val owner = scope.prefix.lastOrNull()?.name
@@ -49,9 +56,12 @@ object WorkspaceScopes {
         )
     }
 
-    private fun recordScope(catalog: BuilderCatalog): ContextScope {
-        val (variables, fields) = catalog.fields.partition { field -> field.isVariable() }
-        return ContextScope(title = "Fields of the record", fields = fields, variables = variables)
+    private fun recordScope(catalog: BuilderCatalog, earlierVariables: List<EarlierVariable>): ContextScope {
+        return ContextScope(
+            title = "Record fields",
+            fields = catalog.fields.filterNot { field -> field.isVariable() },
+            variables = earlierVariables,
+        )
     }
 
     private fun resolvedScope(

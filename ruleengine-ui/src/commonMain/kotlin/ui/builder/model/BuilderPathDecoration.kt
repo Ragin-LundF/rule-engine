@@ -40,4 +40,18 @@ sealed interface BuilderPathDecoration {
      * was written so the rule text survives a Builder edit; the Builder offers no control for it.
      */
     data object OrEmpty : BuilderPathDecoration
+
+    /**
+     * `joinByKey("key", alias: source, …)` — rows built by joining the [inputs] on [key]. Always the only
+     * decoration that starts a path: it sits first on the path's first step, whose name is blank, and what
+     * follows (a filter on the rows, a slice, an ordering, the next step's member) continues from its rows.
+     *
+     * Each row holds [key] and one summed value per input, named by its [Input.alias]; a filter on the
+     * rows, an ordering member and the step after the join read those names.
+     */
+    data class Join(val key: String, val inputs: List<Input>) : BuilderPathDecoration {
+
+        /** One named input — `alias: collection.member`, or `optional alias: …` when [source] is optional. */
+        data class Input(val alias: String, val source: BuilderOperand.FieldRef)
+    }
 }

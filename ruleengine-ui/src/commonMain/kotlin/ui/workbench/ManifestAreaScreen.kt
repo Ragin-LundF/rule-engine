@@ -7,6 +7,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import ui.manifest.ManifestEditorPanel
 import ui.manifest.RuleFileFlow
 import ui.manifest.model.ManifestEditorState
+import ui.manifest.model.ManifestRuleFileModel
 import ui.workbench.model.mode.ManifestMode
 
 /**
@@ -31,7 +32,10 @@ fun ManifestAreaScreen(
     onOpenActions: () -> Unit = {},
     isLoaded: (String) -> Boolean = { true },
     /** What each rule file of the active entry publishes and reads, by manifest-relative path. */
-    variableFlow: Map<String, RuleFileFlow> = emptyMap(),
+    variableFlow: List<RuleFileFlow> = emptyList(),
+    ruleFiles: List<ManifestRuleFileModel> = emptyList(),
+    onOpenRuleFile: (String) -> Unit = {},
+    onOpenRule: (relativePath: String, ruleId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     yamlEditor: @Composable (
         value: TextFieldValue,
@@ -63,6 +67,9 @@ fun ManifestAreaScreen(
         onOpenActions = onOpenActions,
         exists = isLoaded,
         variableFlow = variableFlow,
+        ruleFiles = ruleFiles,
+        onOpenRuleFile = onOpenRuleFile,
+        onOpenRule = onOpenRule,
         modifier = modifier.fillMaxSize(),
         yamlEditor = yamlEditor,
     )

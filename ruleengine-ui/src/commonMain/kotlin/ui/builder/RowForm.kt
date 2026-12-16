@@ -1,6 +1,8 @@
 package ui.builder
 
 import ui.builder.model.BuilderOperand
+import ui.builder.model.LiteralKind
+import ui.builder.model.itemKinds
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.mutable.MutableBuilderComparison
 import ui.builder.model.mutable.MutableBuilderCondition
@@ -25,6 +27,10 @@ import ui.builder.model.pathOrNull
  * data loss in the file rather than a rendering slip.
  */
 object RowForm {
+
+    /** Why a plain row's list is code only: the only value a row reads as [LiteralKind.RAW]. */
+    const val CODE_ONLY_LIST_REASON = "The row cannot hold this list (a nested list, or a list after an " +
+        "operator that takes one value), so the Builder cannot edit it yet."
 
     /**
      * Named operators that have no value-expression spelling at all.
@@ -102,14 +108,17 @@ object RowForm {
      */
     fun toSimple(comparison: MutableBuilderComparison): MutableBuilderCondition {
         val right = comparison.right
-        val listItems = (right as? BuilderOperand.ListLiteral)?.items ?: emptyList()
-        val value = (right as? BuilderOperand.Literal)?.text ?: ""
+        val list = right as? BuilderOperand.ListLiteral
+        val literal = right as? BuilderOperand.Literal
         return MutableBuilderCondition(
             id = comparison.id,
             field = OperandText.toDsl(operand = comparison.left),
             operator = comparison.operator,
-            value = value,
-            listItems = listItems,
+            value = literal?.text ?: "",
+            valueKind = literal?.kind,
+            listItems = list?.items ?: emptyList(),
+            listItemKinds = list?.itemKinds ?: emptyList(),
+            valueType = literal?.valueType ?: list?.itemType,
             ignoreCase = comparison.ignoreCase,
             negated = comparison.negated,
             joinToPrevious = comparison.joinToPrevious,
@@ -172,13 +181,20 @@ object RowForm {
      * implies.
      */
     private fun rightOperandOf(condition: MutableBuilderCondition): BuilderOperand {
-        if (condition.listItems.isNotEmpty()) {
-            return BuilderOperand.ListLiteral(items = condition.listItems.toList())
+        if (condition.valueKind == LiteralKind.RAW) {
+            return BuilderOperand.Raw(dsl = condition.value, reason = CODE_ONLY_LIST_REASON)
         }
-        val text = condition.value
+        if (condition.listItems.isNotEmpty()) {
+            val items = condition.listItems.toList()
+            val readItems = items.zip(other = condition.listItemKinds) { text, kind ->
+                BuilderOperand.Literal(text = text, kind = kind)
+            }
+            return BuilderOperand.ListLiteral(items = items, readItems = readItems, itemType = condition.valueType)
+        }
         return BuilderOperand.Literal(
-            text = text,
-            numeric = text.trim().toDoubleOrNull() != null,
+            text = condition.value,
+            kind = condition.valueKind,
+            valueType = condition.valueType,
         )
     }
 

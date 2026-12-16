@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import ruleengine.core.domain.dto.action.ActionSchema
 import ruleengine.core.domain.dto.field.FieldSchema
 import ruleengine.core.errors.ValidationDiagnostic
+import ruleengine.dsl.ast.rule.RuleAst
 import ruleengine.dsl.parser.Parser
 import ruleengine.evaluator.ScopedEvaluation
 import ruleengine.manifest.ManifestEntry
@@ -18,6 +19,8 @@ import ruleengine.manifest.ManifestPathResolver
 import ruleengine.manifest.ProjectManifest
 import ui.actions.model.ActionEditorState
 import ui.autocompletion.model.CompletionItem
+import ui.components.feedback.ToastKind
+import ui.components.feedback.ToastState
 import ui.diagrams.model.DiagramViewKind
 import ui.diagrams.model.RuleSource
 import ui.dock.DockPersistence
@@ -29,6 +32,7 @@ import ui.editor.rules.model.StatusKind
 import ui.editor.rules.model.ViewMode
 import ui.editor.yaml.YamlModelSync
 import ui.schema.model.SchemaEditorState
+import ui.schema.model.SchemaFoldModel
 import ui.workbench.RightPanelPersistence
 import java.nio.file.Files
 import java.nio.file.Path
@@ -54,6 +58,7 @@ class RuleEditorState(
     // Status
     val status: MutableState<String> = mutableStateOf(value = "Ready")
     val statusKind: MutableState<StatusKind> = mutableStateOf(value = StatusKind.IDLE)
+    val toast: ToastState = ToastState()
 
     // Parsed schema/action
     val parsedSchema: MutableState<FieldSchema?> = mutableStateOf(value = null)
@@ -161,6 +166,14 @@ class RuleEditorState(
     val showManifestYaml: MutableState<Boolean> = mutableStateOf(value = false)
 
     /**
+     * The Schema canvas's folded structures.
+     *
+     * Held here rather than in the canvas, which leaves composition with its area: a fold has to survive a
+     * trip to the Rules and back. Memory only, and per entry, since the paths name that entry's schema.
+     */
+    val schemaFold: MutableState<SchemaFoldModel> = mutableStateOf(value = SchemaFoldModel())
+
+    /**
      * Whether the diagnostics list is shown. Starts collapsed so it does not compete with the center
      * panel for height on first launch; the severity badges stay visible in the header either way, so a
      * collapsed panel never hides that there are errors.
@@ -184,10 +197,11 @@ class RuleEditorState(
      * The right panel's width in dp while it is open, dragged by the shell's splitter.
      *
      * Held here beside [rightPanelExpanded] so the shell still reads one source for the panel's size,
-     * and seeded from the stored preference so a width chosen once survives the next launch. Written
+     * and seeded from the stored preference so a width chosen once survives the next launch; null until the
+     * user drags it, which means the window's `asideWidth`. Written
      * only through `RightPanelController`, like the flag above it.
      */
-    val rightPanelWidth: MutableState<Float> = mutableStateOf(value = RightPanelPersistence.loadWidth())
+    val rightPanelWidth: MutableState<Float?> = mutableStateOf(value = RightPanelPersistence.loadWidth())
 
     /**
      * The bottom dock's height in dp, dragged by the scaffold's splitter.
@@ -232,6 +246,9 @@ class RuleEditorState(
     /** Whether the Builder rule tree is expanded; collapsing it hands its width to the rule editor. */
     val ruleTreeExpanded: MutableState<Boolean> = mutableStateOf(value = true)
 
+    /** Set by a fold or unfold: keyboard focus follows to the control that undoes it, then this resets. */
+    val ruleTreeFocusPending: MutableState<Boolean> = mutableStateOf(value = false)
+
     // Editor UX
     val cursorRect: MutableState<Rect> = mutableStateOf(value = Rect.Zero)
     val showAutoComplete: MutableState<Boolean> = mutableStateOf(value = false)
@@ -263,6 +280,21 @@ class RuleEditorState(
     fun setStatus(msg: String, kind: StatusKind) {
         status.value = msg
         statusKind.value = kind
+    }
+
+    /**
+     * A refused gesture or command says why twice: as a toast where the eye is, and in the status bar,
+     * which keeps it after the toast is gone. Failures and live validation use [setStatus] only.
+     */
+    fun refuse(msg: String, kind: StatusKind) {
+        setStatus(msg = msg, kind = kind)
+        // A refusal is at least a warning; an error refusal (e.g. an unreadable sample) shows as one.
+        val toastKind = when (kind) {
+            StatusKind.ERROR -> ToastKind.ERROR
+            StatusKind.SUCCESS -> ToastKind.SUCCESS
+            StatusKind.IDLE -> ToastKind.WARNING
+        }
+        toast.show(message = msg, kind = toastKind)
     }
 
     /**
@@ -299,6 +331,7 @@ class RuleEditorState(
         schemaText.value = ""
         schemaFieldValue.value = TextFieldValue(text = "")
         parsedSchema.value = null
+        schemaFold.value = SchemaFoldModel()
 
         actionSchemaText.value = ""
         actionFieldValue.value = TextFieldValue(text = "")
@@ -423,18 +456,33 @@ class RuleEditorState(
      * for a sample never happens.
      */
     fun parsedRuleFilesForCurrentEntryWithOpenBuffer(): List<RuleSource> {
-        val openPath = selectedManifestRuleFile.value
-            ?: return parseRuleSources(loaded = listOf(WHOLE_ENTRY_BUFFER to ruleValue.value.text))
+        return parseRuleSources(loaded = ruleTextsForCurrentEntryWithOpenBuffer())
+    }
+
+    /** The texts [parsedRuleFilesForCurrentEntryWithOpenBuffer] parses, by relative path. */
+    fun ruleTextsForCurrentEntryWithOpenBuffer(): List<Pair<String, String>> {
+        // With "All files" on the buffer holds every file, even while a file is still selected.
+        val openPath = selectedManifestRuleFile.value?.takeUnless { showAllRules.value }
+            ?: return listOf(WHOLE_ENTRY_BUFFER to ruleValue.value.text)
 
         val paths = currentEntryRulePaths()
-        return parseRuleSources(
-            loaded = withOpenBuffer(
-                paths = paths,
-                saved = readRuleFiles(relativePaths = paths).toMap(),
-                openPath = openPath,
-                bufferText = ruleValue.value.text,
-            )
+        return withOpenBuffer(
+            paths = paths,
+            saved = readRuleFiles(relativePaths = paths).toMap(),
+            openPath = openPath,
+            bufferText = ruleValue.value.text,
         )
+    }
+
+    /**
+     * The text of [relativePath] before the open buffer's edits: the working copy, else disk. For
+     * [WHOLE_ENTRY_BUFFER], the working copy joined as "All files" shows it.
+     */
+    fun savedRuleText(relativePath: String): String? {
+        if (relativePath == WHOLE_ENTRY_BUFFER) {
+            return joinedWorkingCopy().takeIf { showAllRules.value }
+        }
+        return readRuleFiles(relativePaths = listOf(relativePath)).firstOrNull()?.second
     }
 
     /** True when the open rule file differs from what is on disk. */
@@ -545,7 +593,7 @@ class RuleEditorState(
                 relativePath = relativePath,
                 // A file edited into a temporarily unparseable state keeps its band in the diagram,
                 // it just contributes no rules — the same way the editor keeps showing the file.
-                rules = runCatching { Parser(input = content).parseRules() }.getOrElse { emptyList() },
+                rules = parseRulesOrNull(text = content) ?: emptyList(),
             )
         }
     }
@@ -622,4 +670,9 @@ internal fun withOpenBuffer(
         val content = if (path == openPath) bufferText else saved[path]
         content?.let { text -> path to text }
     }
+}
+
+/** The rules of [text], or null when it does not parse. */
+internal fun parseRulesOrNull(text: String): List<RuleAst>? {
+    return runCatching { Parser(input = text).parseRules() }.getOrNull()
 }

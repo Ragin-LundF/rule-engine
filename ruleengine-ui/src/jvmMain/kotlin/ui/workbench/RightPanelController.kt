@@ -15,13 +15,14 @@ import ui.workbench.model.mode.RightPanelTab
  * takes effect in the same frame.
  *
  * @param expanded  The editor state's own flag, so the panel's width still animates from one source.
- * @param width     The panel's width in dp, dragged by the splitter and persisted like the rest.
+ * @param width     The panel's width in dp, dragged by the splitter and persisted like the rest; null until
+ *                  the user drags it, which means `asideWidth` of the window (D-8).
  * @param viewModel Holds the selected tab; read through it rather than copied, so the two cannot
  *                  disagree about which tab is showing.
  */
 class RightPanelController(
     private val expanded: MutableState<Boolean>,
-    private val width: MutableState<Float>,
+    private val width: MutableState<Float?>,
     private val viewModel: RuleWorkbenchViewModel,
     // Injected so a test can observe what would be stored without writing to the developer's real
     // preferences node — which `RightPanelWidthTest` did as a side effect of every assertion. The idiom
@@ -46,12 +47,12 @@ class RightPanelController(
     }
 
     /**
-     * The panel's width in dp while it is open.
+     * The panel's width in dp while it is open; null while it follows the window's default.
      *
      * Read straight through to the state rather than cached, so the splitter's drag and the stored value
      * cannot disagree mid-gesture.
      */
-    val widthDp: Float
+    val widthDp: Float?
         get() = width.value
 
     /**

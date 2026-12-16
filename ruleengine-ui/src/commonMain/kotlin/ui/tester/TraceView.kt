@@ -1,43 +1,31 @@
 package ui.tester
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ruleengine.core.domain.dto.ConditionVerdict
-import ui.AccentGreen
-import ui.AccentOrange
-import ui.AccentRed
-import ui.Bg
-import ui.TextMuted
 import ui.TextPrimary
+import ui.TextSecondary
+import ui.components.StatusBadge
+import ui.components.header.model.BadgeTone
 import ui.tester.model.TraceRow
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
 
 /**
- * Renders a list of [TraceRow] items produced by the evaluator.
- * Each row shows a coloured dot (green = true, red = false) and the condition label.
+ * C-25 expanded flow body: one line per evaluated condition, a True / False / Unknown tag, the condition in
+ * `mono` and a `small` "was <actual>". An Unknown condition says "was missing", because Unknown without the
+ * reason reads like a fault.
  *
- * The implementation is a simple [Column] rather than a [androidx.compose.foundation.lazy.LazyColumn] so that it can be
- * safely embedded inside another scrolling container without creating nested scrollable
- * constraints.
+ * A plain [Column], not a lazy one, so it can sit inside the results' scroll without nested scroll bounds.
  */
-@Suppress("FunctionNaming")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TraceView(
     rows: List<TraceRow>,
@@ -46,62 +34,50 @@ fun TraceView(
     if (rows.isEmpty()) return
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(color = Bg)
-            .padding(all = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 2.dp),
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
     ) {
-        Text(
-            text = "Trace",
-            style = MaterialTheme.typography.caption,
-            color = TextMuted,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
         rows.forEach { row ->
-            // A literal true/false/undecided read. Whether a false condition here is expected or a
-            // problem is said by the rule row above, which is green, yellow or red for the rule as a
-            // whole. Orange is neither: the condition had no data to answer with.
-            val dotColor = when (row.verdict) {
-                ConditionVerdict.TRUE -> AccentGreen
-                ConditionVerdict.FALSE -> AccentRed
-                ConditionVerdict.UNKNOWN -> AccentOrange
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
+                verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Spacer(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(dotColor),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = row.label,
-                    style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        color = TextPrimary,
-                    ),
-                )
-                // The value that was actually there. Without it a red row says a condition failed but
-                // not by how much, which is most of what you want from a trace.
-                row.actual?.let { actual ->
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "was $actual",
-                        style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            color = TextMuted,
-                        ),
-                    )
-                }
+                StatusBadge(label = row.verdict.label(), tone = row.verdict.tone())
+                Text(text = row.label, style = WorkbenchType.mono, color = TextPrimary)
+                row.actualNote()?.let { note -> Text(text = note, style = WorkbenchType.small, color = TextSecondary) }
             }
         }
+    }
+}
+
+/** "missing" only when the verdict says there was no value, never for a type that does not report one. */
+internal fun wasNote(verdict: ConditionVerdict, actual: String?): String? {
+    return when {
+        actual != null -> "was $actual"
+        verdict == ConditionVerdict.UNKNOWN -> "was missing"
+        else -> null
+    }
+}
+
+private fun TraceRow.actualNote(): String? {
+    return wasNote(verdict = verdict, actual = actual)
+}
+
+internal fun ConditionVerdict.label(): String {
+    return when (this) {
+        ConditionVerdict.TRUE -> "True"
+        ConditionVerdict.FALSE -> "False"
+        ConditionVerdict.UNKNOWN -> "Unknown"
+    }
+}
+
+/** A false condition is gray, not red: in a rule set of exclusive pairs half of them must be false. */
+internal fun ConditionVerdict.tone(): BadgeTone {
+    return when (this) {
+        ConditionVerdict.TRUE -> BadgeTone.SUCCESS
+        ConditionVerdict.FALSE -> BadgeTone.NEUTRAL
+        ConditionVerdict.UNKNOWN -> BadgeTone.WARNING
     }
 }

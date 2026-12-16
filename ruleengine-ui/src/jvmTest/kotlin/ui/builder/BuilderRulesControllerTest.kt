@@ -1,5 +1,7 @@
 package ui.builder
 
+import ruleengine.dsl.parser.Parser
+import ui.builder.model.BuilderLockKind
 import ui.builder.model.BuilderRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,9 +13,9 @@ import kotlin.test.assertTrue
  * The Builder's selection and per-rule state, previously two `LaunchedEffect` bodies and four click
  * handlers inlined in the editor screen.
  *
- * These are characterization tests: every assertion pins what the inlined code already did, including
- * the parts that look like bugs — the naive rename substitution, and the caret-resetting text writes
- * the screen performs. The frozen contract in the refactor plan names both.
+ * Mostly characterization tests: they pin what the inlined code already did, including the
+ * caret-resetting text writes the screen performs. Rename is the exception: it now keeps the whole rule
+ * and rewrites only the rule's own header (G12).
  */
 class BuilderRulesControllerTest {
 
@@ -156,7 +158,14 @@ class BuilderRulesControllerTest {
         c.rebuildStateMap(rules = listOf(rule(id = "a")))
         assertFalse(actual = c.stateMap.value.getValue("a").isLocked)
 
-        c.rebuildStateMap(rules = listOf(BuilderRule.Unsupported(id = "a", reason = "syntax")))
+        val locked = BuilderRule.Unsupported(
+            id = "a",
+            reason = "syntax",
+            reads = emptyList(),
+            writes = emptyList(),
+            ownResolvedReads = emptyList(),
+        )
+        c.rebuildStateMap(rules = listOf(locked))
 
         assertTrue(actual = c.stateMap.value.getValue("a").isLocked)
     }
@@ -255,6 +264,63 @@ class BuilderRulesControllerTest {
         assertEquals(expected = "rule \"b\" {\n  when\n  then\n}", actual = text)
     }
 
+    @Test
+    fun `renaming keeps the whole rule, so the generated dsl differs only in the id`() {
+        val dsl = """
+            rule "a" {
+              description "Large orders get a label."
+              when
+                gross > 1000
+              then
+                set limit = 900
+                add "large" to topics
+                label "large"
+                stop
+              else
+                label "small"
+                stop
+              not_exists
+                mark "no-gross"
+                stop
+            }
+        """.trimIndent()
+        text = dsl
+        val c = controller()
+        c.rebuildStateMap(rules = listOf(RuleAstToBuilderMapper.map(rule = Parser(input = dsl).parseRules().single())))
+        val before = BuilderToRuleDsl.generate(state = c.stateMap.value.getValue("a"))?.trim()
+        assertEquals(expected = dsl, actual = before, message = "the rule must round-trip before the rename")
+
+        c.rename(oldId = "a", newId = "b")
+
+        val renamedDsl = dsl.replace(oldValue = "rule \"a\"", newValue = "rule \"b\"")
+        val after = BuilderToRuleDsl.generate(state = c.stateMap.value.getValue("b"))?.trim()
+        assertEquals(expected = renamedDsl, actual = after)
+        assertEquals(expected = renamedDsl, actual = text)
+    }
+
+    @Test
+    fun `renaming a locked rule keeps it locked and changes only the header text`() {
+        text = "rule \"a\" {\n  when\n    gross > 1\n  then\n    label \"x\"\n}"
+        val c = controller()
+        val locked = BuilderRule.Unsupported(
+            id = "a",
+            reason = "syntax",
+            reads = emptyList(),
+            writes = emptyList(),
+            ownResolvedReads = emptyList(),
+        )
+        c.rebuildStateMap(rules = listOf(locked))
+
+        c.rename(oldId = "a", newId = "b")
+
+        val renamed = c.stateMap.value.getValue("b")
+        assertTrue(actual = renamed.isLocked)
+        assertEquals(expected = "b", actual = renamed.ruleId)
+        assertEquals(expected = "syntax", actual = renamed.lockReason)
+        assertEquals(expected = BuilderLockKind.UNSUPPORTED_SYNTAX, actual = renamed.lockKind)
+        assertEquals(expected = "rule \"b\" {\n  when\n    gross > 1\n  then\n    label \"x\"\n}", actual = text)
+    }
+
     /**
      * Both guards exist because the caller is a text field: every intermediate keystroke of a rename
      * arrives here, and one of them is always the blank string.
@@ -282,21 +348,121 @@ class BuilderRulesControllerTest {
         assertEquals(expected = "rule \"a\" {}", actual = text)
     }
 
-    /**
-     * Documented in the frozen contract as a known wart: the substitution is a plain global replace,
-     * so the id also changes anywhere else the exact string `rule "old"` appears — a comment, or a
-     * second rule whose id merely starts the same way is safe, but a comment is not. Pinned here so a
-     * future fix is a deliberate change rather than an accident.
-     */
     @Test
-    fun `rename replaces every occurrence of the rule header text, including in comments`() {
-        text = "// supersedes rule \"a\"\nrule \"a\" {\n  when\n  then\n}"
+    fun `rename rewrites only the rule's own header, never a mention in a comment or string`() {
+        text = "# supersedes rule \"a\"\nrule \"a\" {\n  description \"was rule \\\"a\\\"\"\n  when\n  then\n}"
         val c = controller()
         c.rebuildStateMap(rules = listOf(rule(id = "a")))
 
         c.rename(oldId = "a", newId = "b")
 
-        assertEquals(expected = "// supersedes rule \"b\"\nrule \"b\" {\n  when\n  then\n}", actual = text)
+        assertEquals(
+            expected = "# supersedes rule \"a\"\nrule \"b\" {\n  description \"was rule \\\"a\\\"\"\n  when\n  then\n}",
+            actual = text,
+        )
+    }
+
+    @Test
+    fun `rename finds a header whose keyword and id are separated by any whitespace`() {
+        text = "rule \t\n  \"a\" {\n  when\n  then\n}"
+        val c = controller()
+        c.rebuildStateMap(rules = listOf(rule(id = "a")))
+
+        c.rename(oldId = "a", newId = "b")
+
+        assertEquals(expected = "rule \t\n  \"b\" {\n  when\n  then\n}", actual = text)
+        assertEquals(expected = setOf("b"), actual = c.stateMap.value.keys)
+    }
+
+    /** Moving the state without the text would make the next Builder edit append a second rule. */
+    @Test
+    fun `rename does nothing when the buffer has no header for the rule`() {
+        text = "# rule \"a\" was deleted"
+        val c = controller()
+        c.rebuildStateMap(rules = listOf(rule(id = "a")))
+        c.select(ruleId = "a")
+
+        c.rename(oldId = "a", newId = "b")
+
+        assertEquals(expected = setOf("a"), actual = c.stateMap.value.keys)
+        assertEquals(expected = "a", actual = c.selectedId.value)
+        assertEquals(expected = "", actual = c.pendingId.value)
+        assertEquals(expected = "# rule \"a\" was deleted", actual = text)
+    }
+
+    /** The dialog writes id and description together: a refused id must not leave the description written. */
+    @Test
+    fun `a refused rename says why and writes nothing, not even the description`() {
+        val dsl = "rule \"a\" {\n  when\n    gross > 1\n  then\n    label \"x\"\n}\n" +
+            "rule \"b\" {\n  when\n    gross < 1\n  then\n    label \"y\"\n}"
+        text = dsl
+        val c = controller()
+        c.rebuildStateMap(rules = listOf(RuleAstToBuilderMapper.map(rule = Parser(input = dsl).parseRules().first())))
+
+        val taken = c.rename(oldId = "a", newId = "b", description = "never written")
+        val blank = c.rename(oldId = "a", newId = " ", description = "never written")
+        val missing = c.rename(oldId = "gone", newId = "c", description = "never written")
+
+        assertEquals(expected = "Another rule already uses the ID \"b\".", actual = taken)
+        assertEquals(expected = "Enter a rule ID.", actual = blank)
+        assertEquals(
+            expected = "The rule \"gone\" is not in the text any more. Check it in Code mode.",
+            actual = missing,
+        )
+        assertEquals(expected = dsl, actual = text)
+        assertEquals(expected = "", actual = c.stateMap.value.getValue("a").description)
+    }
+
+    @Test
+    fun `rename with a description rewrites both in one text change, and an unchanged id only the description`() {
+        val dsl = "rule \"a\" {\n  when\n    gross > 1\n  then\n    label \"x\"\n}"
+        text = dsl
+        val writes = mutableListOf<String>()
+        val c = BuilderRulesController(ruleText = { text }, onRuleTextChange = { new -> text = new.also(writes::add) })
+        c.rebuildStateMap(rules = listOf(RuleAstToBuilderMapper.map(rule = Parser(input = dsl).parseRules().single())))
+
+        assertEquals(expected = null, actual = c.rename(oldId = "a", newId = "a", description = "first words"))
+        assertEquals(expected = null, actual = c.rename(oldId = "a", newId = "b", description = "second words"))
+
+        assertEquals(expected = 2, actual = writes.size)
+        val rule = Parser(input = text).parseRules().single()
+        assertEquals(expected = "b", actual = rule.id)
+        assertEquals(expected = "second words", actual = rule.description)
+    }
+
+    /** DSL -> Builder -> DSL is lossless for an id the lexer reads through an escape (F4). */
+    @Test
+    fun `a rule whose id holds a quote or a backslash is edited in place, never appended`() {
+        listOf("say \"hi\"", "back\\slash").forEach { id ->
+            val header = "rule \"${OperandText.escapeText(value = id)}\" {"
+            val dsl = "$header\n  when\n    gross > 1\n  then\n    label \"x\"\n}"
+            text = dsl
+            val c = controller()
+            val parsed = Parser(input = dsl).parseRules().single()
+            assertEquals(expected = id, actual = parsed.id)
+            c.rebuildStateMap(rules = listOf(RuleAstToBuilderMapper.map(rule = parsed)))
+
+            assertEquals(expected = null, actual = c.rename(oldId = id, newId = id, description = "edited"))
+
+            val rules = Parser(input = text).parseRules()
+            assertEquals(expected = listOf(id), actual = rules.map { rule -> rule.id }, message = "id <$id>")
+            assertEquals(expected = "edited", actual = rules.single().description)
+        }
+    }
+
+    /** States of rules deleted in Code mode are carried over, so the map is no guide to what is taken. */
+    @Test
+    fun `a name freed in the buffer can be taken even while a stale state still holds it`() {
+        text = "rule \"a\" {}\nrule \"b\" {}"
+        val c = controller()
+        c.rebuildStateMap(rules = listOf(rule(id = "a"), rule(id = "b")))
+        text = "rule \"a\" {}"
+        c.rebuildStateMap(rules = listOf(rule(id = "a")))
+
+        c.rename(oldId = "a", newId = "b")
+
+        assertEquals(expected = "rule \"b\" {}", actual = text)
+        assertEquals(expected = setOf("b"), actual = c.stateMap.value.keys)
     }
 
     // ── applyDsl ──────────────────────────────────────────────────────────────
@@ -310,5 +476,18 @@ class BuilderRulesControllerTest {
 
         assertTrue(actual = "x > 1" in text)
         assertTrue(actual = "rule \"b\" {\n  when\n  then\n}" in text, message = "sibling rules stay intact")
+    }
+
+    @Test
+    fun `a write from a state whose block changed since the last parse is refused and the text stays`() {
+        text = "rule \"a\" {\n  when\n    x > 1\n  then\n}"
+        val c = controller()
+        c.rebuildStateMap(rules = listOf(RuleAstToBuilderMapper.map(rule = Parser(input = text).parseRules().single())))
+        text = "rule \"a\" {\n  when\n    x > 2\n  then\n} broken"
+
+        val refusal = c.applyDsl(ruleId = "a", newDsl = "rule \"a\" {\n  when\n    x > 1\n  then\n    stop\n}")
+
+        assertEquals(expected = STALE_EDIT_REFUSAL, actual = refusal)
+        assertEquals(expected = "rule \"a\" {\n  when\n    x > 2\n  then\n} broken", actual = text)
     }
 }

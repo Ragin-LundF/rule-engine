@@ -2,16 +2,22 @@ package ui.builder.outline
 
 import androidx.compose.runtime.mutableStateListOf
 import ruleengine.core.domain.dto.RuleBranch
+import ruleengine.dsl.ast.condition.AndAst
+import ruleengine.dsl.ast.condition.ExpressionAst
+import ruleengine.dsl.ast.condition.NotAst
+import ruleengine.dsl.ast.condition.OrAst
 import ruleengine.dsl.parser.Parser
 import ui.builder.BuilderToRuleDsl
 import ui.builder.RowIssues
 import ui.builder.RuleAstToBuilderMapper
+import ui.builder.code.RowTokenRanges
 import ui.builder.model.BuilderLockKind
 import ui.builder.model.BuilderRule
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.mutable.MutableConditionNode
+import ui.builder.model.mutable.groupRows
+import ui.builder.model.mutable.ungroup
 import ui.findRuleBlockRange
-import ui.rowLineRanges
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -92,13 +98,90 @@ class OutlineCanvasBehaviourTest {
 
         assertTrue(actual = state.wrapInGroup(id = id), message = "wrap refused")
         val groupId = state.conditionNodes.first().id
-        state.ungroup(id = groupId)
+        state.conditionNodes.ungroup(id = groupId)
 
         assertEquals(
             expected = before,
             actual = generate(state = state),
             message = "wrap then ungroup must be a no-op on the text",
         )
+    }
+
+    /**
+     * "Group N rows" never pulls rows past one another: moving `c` up next to `a` across an `or` would change what
+     * the rule means. Rows with others between them, or inside a group, are refused with a reason, text unchanged.
+     */
+    @Test
+    fun `grouping rows that are not next to each other on the top level is refused`() {
+        val state = stateOf(
+            dsl = """
+                rule "r" {
+                  when
+                    a == 1
+                    or b == 2
+                    or c == 3
+                    or (d == 4 and e == 5)
+                  then
+                    flag "hit"
+                }
+            """.trimIndent(),
+        )
+        val before = generate(state = state)
+        val (a, _, c) = state.conditionNodes.take(n = 3).map { node -> node.id }
+        val inGroup = (state.conditionNodes[3] as MutableConditionNode.Group).nodes.first().id
+
+        val apart = state.groupRows(ids = setOf(a, c))
+        val acrossLevels = state.groupRows(ids = setOf(c, inGroup))
+
+        assertNotNull(actual = apart)
+        assertNotNull(actual = acrossLevels)
+        assertEquals(expected = before, actual = generate(state = state))
+    }
+
+    /** Neighbours inside one group are grouped like neighbours on the top level, each keeping its own join. */
+    @Test
+    fun `neighbouring rows inside a group are grouped within it`() {
+        val state = stateOf(
+            dsl = """
+                rule "r" {
+                  when
+                    a == 1
+                    and (d == 4 or e == 5 or f == 6)
+                  then
+                    flag "hit"
+                }
+            """.trimIndent(),
+        )
+        val outer = state.conditionNodes[1] as MutableConditionNode.Group
+        val ids = outer.nodes.drop(n = 1).map { node -> node.id }.toSet()
+
+        assertNull(actual = state.groupRows(ids = ids))
+
+        val generated = generate(state = state)
+        val inner = outer.nodes.last()
+        assertEquals(expected = 2, actual = outer.nodes.size)
+        assertTrue(actual = inner is MutableConditionNode.Group && inner.joinToPrevious == "or", message = generated)
+        Parser(input = generated).parseRules().single()
+    }
+
+    @Test
+    fun `one picked row is wrapped in place, even inside a group`() {
+        val state = stateOf(
+            dsl = """
+                rule "r" {
+                  when
+                    a == 1
+                    and (d == 4 or e == 5)
+                  then
+                    flag "hit"
+                }
+            """.trimIndent(),
+        )
+        val nestedId = (state.conditionNodes[1] as MutableConditionNode.Group).nodes[1].id
+
+        assertNull(actual = state.groupRows(ids = setOf(nestedId)))
+        val inner = (state.conditionNodes[1] as MutableConditionNode.Group).nodes[1]
+        assertTrue(actual = inner is MutableConditionNode.Group, message = "row 2.2 was not wrapped")
     }
 
     @Test
@@ -199,7 +282,13 @@ class OutlineCanvasBehaviourTest {
         // A rule the mapper refuses is represented as Unsupported, and the state built from it must
         // refuse to generate — otherwise the canvas would overwrite a rule it cannot fully read.
         val locked = BuilderEditorState.fromBuilderRule(
-            rule = BuilderRule.Unsupported(id = ast.id, reason = "uses syntax the Builder cannot render"),
+            rule = BuilderRule.Unsupported(
+                id = ast.id,
+                reason = "uses syntax the Builder cannot render",
+                reads = emptyList(),
+                writes = emptyList(),
+                ownResolvedReads = emptyList(),
+            ),
         )
 
         assertTrue(actual = locked.isLocked)
@@ -225,7 +314,7 @@ class OutlineCanvasBehaviourTest {
      * Asserts through the shipped function rather than re-implementing its rule.
      *
      * This test used to spell `line.trim().endsWith(rowText.trim())` itself, which meant it agreed with
-     * the dock only for as long as nobody changed either one. `rowLineRanges` is now what the dock calls
+     * the dock only for as long as nobody changed either one. `RowTokenRanges.rowRanges` is what the dock calls
      * and what this calls, so the invariant it protects is the real one: every row the generator writes
      * is findable, inside its own rule's block.
      */
@@ -253,14 +342,14 @@ class OutlineCanvasBehaviourTest {
                 actual = BuilderToRuleDsl.renderRow(node = node),
                 message = "leaf row rendered as null",
             )
-            val ranges = rowLineRanges(fullText = generated, block = block, rowText = rowText)
+            val ranges = RowTokenRanges.rowRanges(fullText = generated, block = block, rowText = rowText)
             assertTrue(
                 actual = ranges.isNotEmpty(),
                 message = "'$rowText' is not a line of:\n$generated",
             )
             ranges.forEach { range ->
-                val line = generated.substring(range.first, range.last + 1)
-                assertTrue(actual = line.trim().endsWith(rowText.trim()), message = line)
+                val found = generated.substring(range.first, range.last + 1)
+                assertEquals(expected = rowText.trim(), actual = found)
                 assertTrue(actual = range.first in block && range.last in block, message = "$range outside $block")
             }
         }
@@ -369,5 +458,116 @@ class OutlineCanvasBehaviourTest {
             actual = generate(state = state),
             message = "the refusal must leave the text untouched",
         )
+    }
+
+    // ── ungroup (F11, F14) ────────────────────────────────────────────────────
+
+    @Test
+    fun `an AND group next to an AND loses its brackets, keeping the meaning and the round trip`() {
+        assertUngroups(conditions = "a == 1\n and (b == 2\n and c == 3)\n or d == 4", groupOf = "b")
+    }
+
+    @Test
+    fun `an OR group between ORs loses its brackets, keeping the meaning and the round trip`() {
+        assertUngroups(conditions = "a == 1\n or (b == 2\n and c == 3\n or d == 4)\n or e == 5", groupOf = "d")
+    }
+
+    @Test
+    fun `a group at the start and one at the end lose their brackets between ORs`() {
+        assertUngroups(conditions = "(a == 1\n or b == 2\n and c == 3)\n or d == 4", groupOf = "a")
+        assertUngroups(conditions = "d == 4\n or (a == 1\n and b == 2\n or c == 3)", groupOf = "c")
+    }
+
+    @Test
+    fun `an AND group between ORs is refused, its brackets would come back on reading`() {
+        val state = stateOf(dsl = rule(conditions = "a == 1\n or (b == 2\n and c == 3)"))
+        val before = generate(state = state)
+
+        assertEquals(
+            expected = "Not ungrouped: AND already binds these rows; the brackets come back when the rule is read.",
+            actual = state.conditionNodes.ungroup(id = groupHolding(state = state, field = "b").id),
+        )
+        assertEquals(expected = before, actual = generate(state = state))
+    }
+
+    @Test
+    fun `an OR group next to an AND is refused, at the end and at the start`() {
+        listOf("x == 0\n and (a == 1\n or b == 2)", "(a == 1\n or b == 2)\n and x == 0").forEach { conditions ->
+            val state = stateOf(dsl = rule(conditions = conditions))
+            val before = generate(state = state)
+
+            assertEquals(
+                expected = "Not ungrouped: the group joins its rows with OR but sits next to AND, so removing its " +
+                    "brackets changes what the rule means.",
+                actual = state.conditionNodes.ungroup(id = groupHolding(state = state, field = "a").id),
+            )
+            assertEquals(expected = before, actual = generate(state = state))
+        }
+    }
+
+    @Test
+    fun `ungrouping a negated group is refused, the NOT would be lost`() {
+        val state = stateOf(dsl = rule(conditions = "x == 0\n or not (a == 1\n and b == 2)"))
+        val before = generate(state = state)
+
+        val refusal = state.conditionNodes.ungroup(id = groupHolding(state = state, field = "a").id)
+
+        assertTrue(actual = refusal.orEmpty().contains(other = "NOT"), message = refusal)
+        assertEquals(expected = before, actual = generate(state = state))
+    }
+
+    /**
+     * Ungroups the group with a row of its own starting with [groupOf] (the reader brackets AND runs inside it too):
+     * the meaning stays, and the written text reads back as itself.
+     */
+    private fun assertUngroups(conditions: String, groupOf: String) {
+        val source = rule(conditions = conditions)
+        val state = stateOf(dsl = source)
+
+        assertNull(actual = state.conditionNodes.ungroup(id = groupHolding(state = state, field = groupOf).id))
+        val written = generate(state = state)
+
+        assertEquals(expected = meaning(dsl = source), actual = meaning(dsl = written), message = written)
+        val reread = generate(state = stateOf(dsl = written))
+        assertEquals(expected = meaning(dsl = source), actual = meaning(dsl = reread), message = reread)
+        assertEquals(expected = reread, actual = generate(state = stateOf(dsl = reread)), message = "round trip")
+    }
+
+    private fun groupHolding(state: BuilderEditorState, field: String): MutableConditionNode.Group {
+        fun search(nodes: List<MutableConditionNode>): MutableConditionNode.Group? {
+            nodes.filterIsInstance<MutableConditionNode.Group>().forEach { group ->
+                search(nodes = group.nodes)?.let { found -> return found }
+                val holds = group.nodes.any { node ->
+                    BuilderToRuleDsl.renderRow(node = node)?.startsWith(prefix = field) == true
+                }
+                if (holds) return group
+            }
+            return null
+        }
+        return assertNotNull(actual = search(nodes = state.conditionNodes), message = "no group holds $field")
+    }
+
+    /** The condition as precedence sees it: AND and OR runs flattened, source positions dropped. */
+    private fun meaning(dsl: String): String {
+        fun of(expression: ExpressionAst): String = when (expression) {
+            is AndAst -> expression.children.flatMap { child -> (child as? AndAst)?.children ?: listOf(child) }
+                .joinToString(prefix = "and(", postfix = ")") { child -> of(expression = child) }
+
+            is OrAst -> expression.children.flatMap { child -> (child as? OrAst)?.children ?: listOf(child) }
+                .joinToString(prefix = "or(", postfix = ")") { child -> of(expression = child) }
+
+            is NotAst -> "not(${of(expression = expression.child)})"
+            else -> expression.toString().replace(regex = POSITION, replacement = "")
+        }
+        return of(expression = Parser(input = dsl).parseRules().single().condition)
+    }
+
+    private fun rule(conditions: String): String {
+        return "rule \"r\" {\n  when\n    " + conditions.replace(oldValue = "\n ", newValue = "\n    ") +
+            "\n  then\n    flag \"hit\"\n}\n"
+    }
+
+    private companion object {
+        val POSITION = Regex(pattern = "(line|column)=\\d+")
     }
 }

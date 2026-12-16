@@ -1,5 +1,6 @@
 package ui.workbench.areas
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -19,9 +22,14 @@ import ui.AccentRed
 import ui.TextSecondary
 import ui.builder.BuilderRulesController
 import ui.builder.BuilderToRuleDsl
+import ui.builder.code.LocalCodeSupport
+import ui.builder.code.RowTokenRanges
+import ui.builder.code.rememberCodeSupport
+import ui.builder.keyed.ExpressionShapes
 import ui.builder.model.BuilderRule
 import ui.builder.model.catalog.CatalogActionInfo
 import ui.builder.model.mutable.BuilderEditorState
+import ui.builder.model.mutable.MutableConditionNode
 import ui.builder.model.selection.SelectionStep
 import ui.builder.selection.SelectionResolver
 import ui.copyToClipboard
@@ -31,24 +39,26 @@ import ui.dock.DockController
 import ui.dock.DockHighlight
 import ui.dock.DockHighlightKind
 import ui.dock.EditorDock
+import ui.dock.countBadge
 import ui.dock.fileDockTab
-import ui.dock.model.DockBadge
-import ui.dock.model.DockBadgeKind
 import ui.dock.model.DockSurface
 import ui.dock.model.DockTab
 import ui.dsl.annotateRule
 import ui.editor.rules.RuleEditorState
 import ui.findRuleBlockRange
-import ui.rowLineRanges
 import ui.tester.RuleTestController
 import ui.tester.TestCenterPanel
 import ui.tester.model.TestInputState
 import ui.workbench.CenterEditorPanel
 import ui.workbench.RuleWorkspaceSlots
+import ui.workbench.history.WorkbenchNavigator
 import ui.workbench.model.InspectorItem
 import ui.workbench.model.catalog.CatalogRule
 import ui.workbench.model.catalog.RuleTreeFile
+import ui.workbench.model.history.AreaView
 import ui.workbench.model.mode.RuleMode
+import ui.workbench.rules.declaredFor
+import ui.workbench.rules.declaredOutcomes
 import ui.workbench.workspace.ContextBar
 import ui.workbench.workspace.WorkspaceCrumbs
 
@@ -88,13 +98,90 @@ internal fun RulesAreaContent(
     onSelectItem: (InspectorItem) -> Unit,
     /** The editor for [selectedItem], opened under its row. */
     inlineEditor: @Composable () -> Unit,
+    /** Every jump to another rule or file goes through it, so Back can return. */
+    navigator: WorkbenchNavigator,
     modifier: Modifier = Modifier,
 ) {
+    val workspace = rulesWorkspace(
+        state = state,
+        builderEditorState = builderEditorState,
+        ruleTreeFiles = ruleTreeFiles,
+        selectedNodeId = selectedNodeId,
+        selectedItem = selectedItem,
+        onSelectItem = onSelectItem,
+        ruleMode = ruleMode,
+        onRuleModeChange = onRuleModeChange,
+        dock = dock,
+        inlineEditor = inlineEditor,
+        canvasScroll = navigator.canvasScroll,
+    )
+
+    val codeSupport = rememberCodeSupport(
+        state = state,
+        onOpenCode = { onRuleModeChange(RuleMode.CODE) },
+        onShowCode = { navigator.navigate(to = navigator.current().copy(view = AreaView.Rules(mode = RuleMode.CODE))) },
+        onRemapSteps = navigator::remapSteps,
+    )
+    Box(modifier = modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalCodeSupport provides codeSupport) {
+            RulesCenter(
+                state = state,
+                scope = scope,
+                ruleMode = ruleMode,
+                onRuleModeChange = onRuleModeChange,
+                builderRules = builderRules,
+                builderEditorState = builderEditorState,
+                allBuilderRules = allBuilderRules,
+                catalogRules = catalogRules,
+                catalogActions = catalogActions,
+                ruleTreeFiles = ruleTreeFiles,
+                onBuilderMessage = onBuilderMessage,
+                selectedNodeId = selectedNodeId,
+                selectedStatementId = selectedStatementId,
+                selectedSteps = selectedSteps,
+                // The board is an overview: choosing something on it opens it where it is edited, under its
+                // row in the outline. That is the one editing surface, so there is nothing to edit it with
+                // on the board itself.
+                onSelectNode = { nodeId, steps ->
+                    onSelectNode(nodeId, steps)
+                    if (ruleMode == RuleMode.BOARD) onRuleModeChange(RuleMode.BUILDER)
+                },
+                onSelectStatement = { branch, statementId ->
+                    onSelectStatement(branch, statementId)
+                    if (ruleMode == RuleMode.BOARD) onRuleModeChange(RuleMode.BUILDER)
+                },
+                testInputState = testInputState,
+                onTestInputStateChange = onTestInputStateChange,
+                testController = testController,
+                hasErrors = hasErrors,
+                workspace = workspace,
+                navigator = navigator,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** The pieces the Rules area's Visual tab is built from; see [RuleWorkspaceSlots]. */
+@Suppress("LongParameterList")
+private fun rulesWorkspace(
+    state: RuleEditorState,
+    builderEditorState: BuilderEditorState,
+    ruleTreeFiles: List<RuleTreeFile>,
+    selectedNodeId: String?,
+    selectedItem: InspectorItem?,
+    onSelectItem: (InspectorItem) -> Unit,
+    ruleMode: RuleMode,
+    onRuleModeChange: (RuleMode) -> Unit,
+    dock: DockController,
+    inlineEditor: @Composable () -> Unit,
+    canvasScroll: ScrollState,
+): RuleWorkspaceSlots {
     // The Visual tab is built from these: the bar above the canvas, the editor under the row, and the
     // drawer under the canvas. The drawer belongs to the two visual canvases only — Code mode *is* the
     // text, so previewing it there would be the same panel twice, and the diagram, test and table modes
     // have no file of their own.
-    val workspace = RuleWorkspaceSlots(
+    return RuleWorkspaceSlots(
         contextBar = {
             RulesContextBar(
                 state = state,
@@ -102,15 +189,23 @@ internal fun RulesAreaContent(
                 ruleTreeFiles = ruleTreeFiles,
                 selectedItem = selectedItem,
                 onSelectItem = onSelectItem,
-                dock = dock,
+                ruleMode = ruleMode,
+                onRuleModeChange = onRuleModeChange,
             )
         },
         inlineEditor = inlineEditor,
         canvasFrame = { canvas ->
             RulesDockFrame(
+                fileName = trailFileName(
+                    showAllRules = true,
+                    ruleTreeFiles = ruleTreeFiles,
+                    ruleId = builderEditorState.ruleId,
+                    selectedFile = state.selectedManifestRuleFile.value,
+                ),
                 state = state,
                 builderEditorState = builderEditorState,
                 selectedNodeId = selectedNodeId,
+                selectedSteps = (selectedItem as? InspectorItem.Condition)?.steps.orEmpty(),
                 dock = dock,
                 canvas = canvas,
             )
@@ -118,49 +213,11 @@ internal fun RulesAreaContent(
         onEscape = {
             WorkspaceCrumbs.upOneLevel(state = builderEditorState, item = selectedItem)?.let(onSelectItem)
         },
+        canvasScroll = canvasScroll,
     )
-
-    Box(modifier = modifier.fillMaxSize()) {
-        RulesCenter(
-            state = state,
-            scope = scope,
-            ruleMode = ruleMode,
-            onRuleModeChange = onRuleModeChange,
-            builderRules = builderRules,
-            builderEditorState = builderEditorState,
-            allBuilderRules = allBuilderRules,
-            catalogRules = catalogRules,
-            catalogActions = catalogActions,
-            ruleTreeFiles = ruleTreeFiles,
-            onBuilderMessage = onBuilderMessage,
-            selectedNodeId = selectedNodeId,
-            selectedStatementId = selectedStatementId,
-            selectedSteps = selectedSteps,
-            // The board is an overview: choosing something on it opens it where it is edited, under its
-            // row in the outline. That is the one editing surface, so there is nothing to edit it with
-            // on the board itself.
-            onSelectNode = { nodeId, steps ->
-                onSelectNode(nodeId, steps)
-                if (ruleMode == RuleMode.BOARD) onRuleModeChange(RuleMode.BUILDER)
-            },
-            onSelectStatement = { branch, statementId ->
-                onSelectStatement(branch, statementId)
-                if (ruleMode == RuleMode.BOARD) onRuleModeChange(RuleMode.BUILDER)
-            },
-            testInputState = testInputState,
-            onTestInputStateChange = onTestInputStateChange,
-            testController = testController,
-            hasErrors = hasErrors,
-            workspace = workspace,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
 }
 
-/**
- * The context bar, wired: the trail from the one selection, and the checks counter that opens the
- * drawer's Checks tab.
- */
+/** The trail, wired to the one selection. */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
 private fun RulesContextBar(
@@ -169,40 +226,58 @@ private fun RulesContextBar(
     ruleTreeFiles: List<RuleTreeFile>,
     selectedItem: InspectorItem?,
     onSelectItem: (InspectorItem) -> Unit,
-    dock: DockController,
+    ruleMode: RuleMode,
+    onRuleModeChange: (RuleMode) -> Unit,
 ) {
     val ruleId = builderEditorState.ruleId
     val ordinal = ruleTreeFiles.flatMap { file -> file.rules }
         .indexOfFirst { rule -> rule.id == ruleId }
         .takeIf { index -> index >= 0 }
         ?.plus(other = 1)
-    val fileName = ruleTreeFiles.firstOrNull { file -> file.rules.any { rule -> rule.id == ruleId } }
-        ?.relativePath
-        ?: state.selectedManifestRuleFile.value
     ContextBar(
         crumbs = WorkspaceCrumbs.of(
-            fileName = fileName?.substringAfterLast(delimiter = '/'),
+            fileName = trailFileName(
+                showAllRules = state.showAllRules.value,
+                ruleTreeFiles = ruleTreeFiles,
+                ruleId = ruleId,
+                selectedFile = state.selectedManifestRuleFile.value,
+            ),
             ruleOrdinal = ordinal,
             state = builderEditorState,
             item = selectedItem,
         ),
-        editing = WorkspaceCrumbs.editingLabel(state = builderEditorState, item = selectedItem),
-        checks = state.diagnosticsList.value.size,
+        canGoUp = WorkspaceCrumbs.upOneLevel(state = builderEditorState, item = selectedItem) != null,
+        ruleMode = ruleMode,
         onCrumb = onSelectItem,
-        onChecks = {
-            dock.selectTab(surface = DockSurface.RULES, tabId = CHECKS_TAB_ID)
-            dock.setExpanded(surface = DockSurface.RULES, value = true)
-        },
+        onRuleModeChange = onRuleModeChange,
     )
+}
+
+/**
+ * The file the trail names first: only with "All files", because otherwise the binding chip already names
+ * it (C-10 starts at the rule), and with "All files" nothing else says which file the open rule is in (R3).
+ */
+internal fun trailFileName(
+    showAllRules: Boolean,
+    ruleTreeFiles: List<RuleTreeFile>,
+    ruleId: String,
+    selectedFile: String?,
+): String? {
+    if (!showAllRules) return null
+    val path = ruleTreeFiles.firstOrNull { file -> file.rules.any { rule -> rule.id == ruleId } }?.relativePath
+        ?: selectedFile
+    return path?.substringAfterLast(delimiter = '/')
 }
 
 /** The canvas with the drawer under it — rule text and checks — inside the workspace column. */
 @Suppress("FunctionNaming")
 @Composable
 private fun RulesDockFrame(
+    fileName: String?,
     state: RuleEditorState,
     builderEditorState: BuilderEditorState,
     selectedNodeId: String?,
+    selectedSteps: List<SelectionStep>,
     dock: DockController,
     canvas: @Composable () -> Unit,
 ) {
@@ -218,11 +293,14 @@ private fun RulesDockFrame(
             null
         },
         onDockResetHeight = { dock.resetHeight() },
+        longExpression = ExpressionShapes.hasKeyedSum(nodes = builderEditorState.conditionNodes),
         dock = {
             RulesDock(
+                fileName = fileName,
                 state = state,
                 builderEditorState = builderEditorState,
                 selectedNodeId = selectedNodeId,
+                selectedSteps = selectedSteps,
                 dock = dock,
                 expanded = expanded,
             )
@@ -235,9 +313,11 @@ private fun RulesDockFrame(
 @Suppress("FunctionNaming")
 @Composable
 private fun RulesDock(
+    fileName: String?,
     state: RuleEditorState,
     builderEditorState: BuilderEditorState,
     selectedNodeId: String?,
+    selectedSteps: List<SelectionStep>,
     dock: DockController,
     expanded: Boolean,
 ) {
@@ -246,11 +326,13 @@ private fun RulesDock(
             state = state,
             builderEditorState = builderEditorState,
             selectedNodeId = selectedNodeId,
+            selectedSteps = selectedSteps,
         ),
         selectedTabId = dock.selectedTab(surface = DockSurface.RULES),
         onSelectTab = { tabId -> dock.selectTab(surface = DockSurface.RULES, tabId = tabId) },
         expanded = expanded,
         onToggleExpanded = { dock.toggleExpanded(surface = DockSurface.RULES) },
+        fileName = fileName,
         onCopy = { copyToClipboard(text = state.ruleValue.value.text) },
     )
 }
@@ -269,21 +351,34 @@ private fun ruleDockTabs(
     state: RuleEditorState,
     builderEditorState: BuilderEditorState,
     selectedNodeId: String?,
+    selectedSteps: List<SelectionStep>,
 ): List<DockTab> {
     val fullText = state.ruleValue.value.text
     val ruleId = builderEditorState.ruleId
 
-    // The open rule as context, and the selected row as focus inside it. `rowLineRanges` searches only
-    // within the block, so an identical row in a neighbouring rule cannot light up alongside it.
+    // The open rule as context, and the selected row as focus inside it. `RowTokenRanges` matches lexer tokens
+    // within the block only: an identical row in a neighbouring rule cannot light up alongside it, and a row
+    // the author wrapped over several lines or commented in between is still found.
     val block = if (ruleId.isBlank()) null else findRuleBlockRange(fullText = fullText, ruleId = ruleId)
-    val rowText = selectedNodeId
-        ?.let { id -> SelectionResolver.findNode(nodes = builderEditorState.conditionNodes, id = id) }
-        ?.let { node -> BuilderToRuleDsl.renderRow(node = node) }
+    val node = selectedNodeId?.let { id ->
+        SelectionResolver.findNode(nodes = builderEditorState.conditionNodes, id = id)
+    }
+    val rowText = node?.let { row -> BuilderToRuleDsl.renderRow(node = row) }
+    // The drilled-in part by its token range in the row: of two identical sources only the selected one is marked.
+    val partInRow = (node as? MutableConditionNode.ComparisonLeaf)?.let { row ->
+        BuilderToRuleDsl.rangeInRow(comparison = row.inner, steps = selectedSteps)
+    }
     val highlights = buildList {
         block?.let { range -> add(element = DockHighlight(range = range, kind = DockHighlightKind.CONTEXT)) }
         if (block != null && rowText != null) {
-            rowLineRanges(fullText = fullText, block = block, rowText = rowText).forEach { range ->
+            RowTokenRanges.rowRanges(fullText = fullText, block = block, rowText = rowText).forEach { range ->
                 add(element = DockHighlight(range = range, kind = DockHighlightKind.FOCUS))
+            }
+            partInRow?.let { part ->
+                RowTokenRanges.partRanges(fullText = fullText, block = block, rowText = rowText, rangeInRow = part)
+                    .forEach { range ->
+                        add(element = DockHighlight(range = range, kind = DockHighlightKind.OCCURRENCE))
+                    }
             }
         }
     }
@@ -301,10 +396,8 @@ private fun ruleDockTabs(
     val diagnostics = state.diagnosticsList.value
 
     return listOf(
-        // "Rule text" rather than the file name: the context bar above already names the file, and what
-        // a reader wants from this tab is the text the Builder writes — read-only, selection marked.
         fileDockTab(
-            title = "Rule text",
+            title = "Preview",
             text = fullText,
             annotate = { text ->
                 annotateRule(text = text, schema = schema, actions = actions, diagnostics = diagnostics)
@@ -314,11 +407,7 @@ private fun ruleDockTabs(
         DockTab(
             id = CHECKS_TAB_ID,
             title = "Checks",
-            badge = if (problems.isEmpty()) {
-                DockBadge(text = "ok", kind = DockBadgeKind.OK)
-            } else {
-                DockBadge(text = problems.size.toString(), kind = DockBadgeKind.ERROR)
-            },
+            badge = countBadge(count = problems.size),
         ) {
             DockProblemList(problems = problems)
         },
@@ -369,6 +458,7 @@ private fun RulesCenter(
     testController: RuleTestController,
     hasErrors: Boolean,
     workspace: RuleWorkspaceSlots,
+    navigator: WorkbenchNavigator,
     modifier: Modifier = Modifier,
 ) {
     CenterEditorPanel(
@@ -379,12 +469,14 @@ private fun RulesCenter(
         builderEditorState = builderEditorState,
         allBuilderRules = allBuilderRules,
         catalogRules = catalogRules,
-        onRuleSelected = { ruleId -> builderRules.select(ruleId = ruleId) },
-        onRenameRule = { oldId, newId -> builderRules.rename(oldId = oldId, newId = newId) },
+        onRuleSelected = navigator::openRuleInBuilder,
+        onRenameRule = { oldId, newId, description ->
+            builderRules.rename(oldId = oldId, newId = newId, description = description)
+        },
         onAddRule = { builderRules.add() },
         catalogActions = catalogActions,
         onBuilderDslChange = { newDsl ->
-            builderRules.applyDsl(ruleId = builderEditorState.ruleId, newDsl = newDsl)
+            builderRules.applyDsl(ruleId = builderEditorState.ruleId, newDsl = newDsl)?.let(onBuilderMessage)
         },
         onBuilderMessage = onBuilderMessage,
         selectedNodeId = selectedNodeId,
@@ -393,25 +485,11 @@ private fun RulesCenter(
         onSelectNode = onSelectNode,
         onSelectStatement = onSelectStatement,
         ruleTreeFiles = ruleTreeFiles,
-        onTreeRuleSelected = { relativePath, ruleId ->
-            // The file load stays at this level: it is disk I/O against the editor's manifest state,
-            // and it has to happen before the selection is parked as pending.
-            when {
-                // In "All files" the buffer already holds every rule of the entry, so there is
-                // nothing to load — and loading one file would replace the buffer with a snapshot of
-                // that file alone, throwing away every unsaved edit in the other ones. This is the
-                // path a sample takes, which opens in All files with no single file selected.
-                state.showAllRules.value -> builderRules.select(ruleId = ruleId)
-
-                relativePath == state.selectedManifestRuleFile.value || relativePath == "current" ->
-                    builderRules.select(ruleId = ruleId)
-
-                else -> {
-                    state.loadSingleManifestRuleFile(relativePath)
-                    builderRules.selectWhenParsed(ruleId = ruleId)
-                }
-            }
-        },
+        onTreeRuleSelected = navigator::openRule,
+        onShowArea = navigator::showArea,
+        onOpenRuleFile = navigator::openRuleFile,
+        onOpenCondition = navigator::openCondition,
+        onOpenRule = navigator::openRuleInBuilder,
         testContent = {
             RulesTestContent(
                 state = state,
@@ -420,6 +498,8 @@ private fun RulesCenter(
                 testController = testController,
                 catalogRules = catalogRules,
                 hasErrors = hasErrors,
+                openRuleId = builderEditorState.ruleId,
+                onOpenRule = navigator::openRuleInBuilder,
             )
         },
         workspace = workspace,
@@ -442,10 +522,14 @@ private fun RulesTestContent(
     testController: RuleTestController,
     catalogRules: List<CatalogRule>,
     hasErrors: Boolean,
+    openRuleId: String,
+    onOpenRule: (String) -> Unit,
 ) {
     TestCenterPanel(
         state = testInputState,
         onStateChange = onTestInputStateChange,
+        openRuleId = openRuleId,
+        onOpenRule = onOpenRule,
         onRunTest = {
             // The buffer the Builder and the code editor edit, so a run always tests what is on
             // screen rather than a copy taken when the files were loaded.
@@ -463,9 +547,18 @@ private fun RulesTestContent(
             hasErrors -> "Fix rule validation errors before running"
             else -> null
         },
-        traceContent = { results -> TraceDiagram(results = results) },
+        traceContent = { results ->
+            val ruleText = state.ruleValue.value.text
+            TraceDiagram(
+                results = results,
+                declared = remember(ruleText, results) {
+                    declaredFor(results = results, declared = declaredOutcomes(ruleText = ruleText))
+                },
+                onOpenRule = onOpenRule,
+            )
+        },
     )
 }
 
-/** The Checks tab's id, which the context bar's counter opens. */
+/** The Checks tab's id. */
 private const val CHECKS_TAB_ID = "checks"

@@ -1,0 +1,83 @@
+# Corpus: text that reads like a number, a boolean or a variable stays text, and ignoreCase inside a filter.
+
+rule "c-text-as-number" {
+  when
+    orderCode == "100"
+    and "200" != orderCode
+    and orderCode != "-7.5"
+    and orderCode equals "200"
+    and orderCode startsWith "10."
+    and note contains "1"
+
+  then
+    mark "12"
+    score 12
+}
+
+rule "c-text-as-boolean" {
+  when
+    note == "true"
+    and note equals "false"
+
+  then
+    label "true"
+}
+
+rule "c-text-as-variable" {
+  when
+    note == "$codeText"
+    and note equals "$codeText"
+
+  then
+    mark "$codeText"
+}
+
+rule "c-quoted-values" {
+  when
+    1 == 1
+
+  then
+    set codeText = "100"
+    set yesText = "true"
+    set refText = "$codeText"
+    add "7" to codeList
+}
+
+rule "c-extract-text-argument" {
+  when
+    orderCode regex "OR-[0-9]+"
+
+  then
+    extract orderCode regex("OR-([0-9]+)", 1) label "$1"
+}
+
+rule "c-filter-text" {
+  when
+    count(orders[status == "100"]) > 0
+    and count(orders[status equals "1"]) > 0
+    and count(orders[status == "false"]) > 0
+    and count(orders[status == "$codeText"]) > 0
+
+  then
+    label "filter-text"
+}
+
+rule "c-filter-case" {
+  when
+    count(orders[status == "Shipped" ignoreCase]) > 0
+    and count(orders[origin.hub != "n" ignoreCase]) > 0
+
+  then
+    label "filter-case"
+}
+
+rule "c-list-text-items" {
+  when
+    orderCode in ["100", "true", "$codeText", "plain"]
+    and labels containsAny ["7", "false"]
+    and itemCount in [1, 2]
+    and count(orders[status in ["100", "false", "$codeText"]]) > 0
+
+  then
+    label "list-text"
+}

@@ -26,6 +26,7 @@ import ui.components.ToolbarButton
 import ui.editor.YamlEditorPane
 import ui.manifest.canvas.ManifestCanvas
 import ui.manifest.model.ManifestEditorState
+import ui.manifest.model.ManifestRuleFileModel
 import ui.workbench.model.mode.ManifestMode
 
 /**
@@ -58,7 +59,10 @@ fun ManifestEditorPanel(
     /** Whether a manifest-relative path resolves to a file on disk. */
     exists: (String) -> Boolean = { true },
     /** What each rule file of the active entry publishes and reads, by manifest-relative path. */
-    variableFlow: Map<String, RuleFileFlow> = emptyMap(),
+    variableFlow: List<RuleFileFlow> = emptyList(),
+    ruleFiles: List<ManifestRuleFileModel> = emptyList(),
+    onOpenRuleFile: (String) -> Unit = {},
+    onOpenRule: (relativePath: String, ruleId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     /**
      * The YAML surface for the text tab.
@@ -113,6 +117,7 @@ fun ManifestEditorPanel(
         when (mode) {
             ManifestMode.BUILDER -> BuilderModeBody(
                 state = state,
+                onStateChange = onStateChange,
                 activeEntryId = activeEntryId,
                 manifestSelected = manifestSelected,
                 fieldTypes = fieldTypes,
@@ -124,6 +129,9 @@ fun ManifestEditorPanel(
                 onOpenActions = onOpenActions,
                 exists = exists,
                 variableFlow = variableFlow,
+                ruleFiles = ruleFiles,
+                onOpenRuleFile = onOpenRuleFile,
+                onOpenRule = onOpenRule,
             )
 
             ManifestMode.YAML -> YamlManifestEditor(
@@ -146,6 +154,7 @@ private const val YAML_PARSE_DELAY_MS = 500L
 @Composable
 private fun BuilderModeBody(
     state: ManifestEditorState,
+    onStateChange: (ManifestEditorState) -> Unit,
     activeEntryId: String?,
     manifestSelected: Boolean,
     fieldTypes: Map<String, String>?,
@@ -156,7 +165,10 @@ private fun BuilderModeBody(
     onOpenSchema: () -> Unit,
     onOpenActions: () -> Unit,
     exists: (String) -> Boolean,
-    variableFlow: Map<String, RuleFileFlow>,
+    variableFlow: List<RuleFileFlow>,
+    ruleFiles: List<ManifestRuleFileModel>,
+    onOpenRuleFile: (String) -> Unit,
+    onOpenRule: (String, String) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -164,6 +176,7 @@ private fun BuilderModeBody(
     ) {
         ManifestCanvas(
             state = state,
+            onStateChange = onStateChange,
             modifier = Modifier.fillMaxWidth().weight(weight = 1f),
             activeEntryId = activeEntryId,
             selected = manifestSelected,
@@ -174,6 +187,9 @@ private fun BuilderModeBody(
             exists = exists,
             fieldTypes = fieldTypes,
             variableFlow = variableFlow,
+            ruleFiles = ruleFiles,
+            onOpenRuleFile = onOpenRuleFile,
+            onOpenRule = onOpenRule,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(space = 6.dp)) {
             ToolbarButton(label = "+ Add entry", onClick = onAddEntry)

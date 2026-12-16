@@ -29,7 +29,6 @@ import ui.PrimaryBlue
 import ui.TextMuted
 import ui.TextPrimary
 import ui.TextSecondary
-import ui.builder.components.row.PlainTextField
 import ui.components.input.model.OrderedListOption
 
 /**
@@ -70,7 +69,8 @@ fun OrderedListEditor(
     /**
      * Supplied when a position holds free text rather than a value picked from [options] — a file path
      * is the case, and it is why the rule files were unreachable by keyboard: with no editor on the row
-     * and nothing to offer as an option, a wrong path could only be removed and re-added.
+     * and nothing to offer as an option, a wrong path could only be removed and re-added. Called on
+     * Enter or focus loss, never per keystroke — see [CommitTextField].
      */
     onEdit: ((index: Int, value: String) -> Unit)? = null,
     /** An extra control on each row, to the right of its value — the path picker uses it. */
@@ -157,11 +157,11 @@ private fun OrderedRow(
                         color = TextPrimary,
                     )
                 } else {
-                    PlainTextField(
+                    CommitTextField(
                         value = value,
                         placeholder = "path",
-                        onValueChange = onEdit,
-                        enabled = enabled,
+                        onCommit = onEdit,
+                        readOnly = !enabled,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

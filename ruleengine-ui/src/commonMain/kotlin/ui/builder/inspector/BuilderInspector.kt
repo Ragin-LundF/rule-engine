@@ -2,20 +2,26 @@ package ui.builder.inspector
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import ruleengine.core.domain.dto.RuleBranch
 import ui.builder.BuilderToRuleDsl
+import ui.builder.OperandRules
 import ui.builder.OperandText
 import ui.builder.OperatorOptions
 import ui.builder.RowForm
+import ui.builder.keyed.ExpressionShapes
+import ui.builder.keyed.KeyedComparisonEditor
+import ui.builder.keyed.SourceDetailEditor
+import ui.builder.keyed.join.StatementJoins
+import ui.builder.keyed.join.joinInputEditorShown
 import ui.builder.model.BuilderFilter
 import ui.builder.model.BuilderPathStep
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.catalog.CatalogActionInfo
 import ui.builder.model.mutable.BuilderEditorState
+import ui.builder.model.mutable.MutableBuilderComparison
+import ui.builder.model.mutable.MutableConditionNode
 import ui.builder.model.selection.SelectionStep
 import ui.builder.selection.ResolutionScope
 import ui.builder.selection.SelectionResolver
@@ -52,41 +58,38 @@ fun BuilderInspector(
 ) {
     val target = resolve(state = state, anchor = anchor, steps = steps, catalog = fields)
 
-    fun emit() {
-        // Re-derive the row's form first: an operand edit can have made a comparison expressible as a
-        // simple condition, and the two must never disagree with the text.
-        if (anchor is InspectorAnchor.Condition) {
-            RowForm.normalizeRow(state = state, rowId = anchor.conditionId)
-        }
-        BuilderToRuleDsl.generate(state = state)?.let(onDslChange)
+    val emit = { emitEdit(state = state, anchor = anchor, onDslChange = onDslChange) }
+
+    // No scroll and no padding of its own: the editor opens under the row in the outline, whose C-16 frame
+    // pads it and which already scrolls — a vertical scroll inside a vertical scroll has no height to measure
+    // against. A caller that hosts it in a panel of its own adds both there.
+    // A keyed sum's row is read in its own view (C-21): a source opens its detail editor alone — the trail
+    // already names where it sits — and the expression outline would repeat the view.
+    val row = comparisonRowOf(state = state, anchor = anchor)
+    val keyed = row?.let { leaf -> ExpressionShapes.keyedSums(left = leaf.inner.left, right = leaf.inner.right) }
+        .orEmpty()
+    val joinInput = joinInputEditorShown(
+        state = state, anchor = anchor, steps = steps, onSelect = onSelect, onEdited = emit, onMessage = onMessage,
+    )
+    if (joinInput) return
+    val keyedSource = ExpressionShapes.selectedSource(views = keyed, steps = steps)
+    if (row != null && keyedSource != null && target is SelectionTarget.Operand) {
+        SourceDetailEditor(
+            selected = keyedSource,
+            comparison = row.inner,
+            negated = row.negated,
+            steps = steps,
+            ruleId = state.ruleId,
+            fields = target.scope.catalog,
+            write = target.write,
+            onEdited = emit,
+        )
+        return
     }
 
-    // No scroll of its own: the editor opens under the row in the outline, which already scrolls, and a
-    // vertical scroll inside a vertical scroll has no height to measure against. A caller that hosts it
-    // in a panel of its own adds the scroll there.
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(all = 12.dp),
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         if (steps.isNotEmpty()) {
-            SelectionTrail(
-                anchorLabel = anchorLabel(state = state, anchor = anchor),
-                steps = steps,
-                labelAt = { index ->
-                    stepLabel(
-                        step = steps[index],
-                        target = resolve(
-                            state = state,
-                            anchor = anchor,
-                            steps = steps.take(n = index + 1),
-                            catalog = fields,
-                        ),
-                    )
-                },
-                onNavigate = onSelect,
-            )
-            SectionDivider()
+            InspectorTrail(state = state, anchor = anchor, steps = steps, fields = fields, onSelect = onSelect)
         }
 
         if (target == null) {
@@ -103,13 +106,16 @@ fun BuilderInspector(
             fields = fields,
             actions = actions,
             steps = steps,
-            onEdited = ::emit,
+            onEdited = emit,
             onSelect = onSelect,
             onSelectNode = onSelectNode,
             onMessage = onMessage,
         )
 
-        if (anchor is InspectorAnchor.Condition) {
+        StatementJoins(
+            state = state, anchor = anchor, steps = steps, onSelect = onSelect, onEdited = emit, onMessage = onMessage,
+        )
+        if (anchor is InspectorAnchor.Condition && keyed.isEmpty()) {
             ExpressionOutline(
                 state = state,
                 anchorId = anchor.conditionId,
@@ -150,11 +156,13 @@ private fun TargetEditor(
             onMessage = onMessage,
         )
 
-        is SelectionTarget.Comparison -> ComparisonEditor(
+        is SelectionTarget.Comparison -> ComparisonTargetEditor(
             comparison = target.comparison,
+            state = state,
             fields = fields,
             onEdited = onEdited,
             onSelect = { next -> onSelect(steps + next) },
+            onMessage = onMessage,
         )
 
         is SelectionTarget.Group -> GroupEditor(
@@ -162,21 +170,26 @@ private fun TargetEditor(
             state = state,
             onEdited = onEdited,
             onSelectNode = onSelectNode,
+            onMessage = onMessage,
         )
 
         is SelectionTarget.Action -> ActionEditor(
             action = target.action,
             actions = actions,
             fields = fields,
+            state = state,
             onEdited = onEdited,
             onDrill = drill,
+            onMessage = onMessage,
         )
 
         is SelectionTarget.Assignment -> AssignmentEditor(
             assignment = target.assignment,
             fields = fields,
+            state = state,
             onEdited = onEdited,
             onDrill = drill,
+            onMessage = onMessage,
         )
 
         // A leaf carries the catalog its own names resolve against — the element's inside a `where` —
@@ -227,7 +240,9 @@ private fun LeafTargetEditor(
             filter = target.filter,
             write = target.write,
             onEdited = onEdited,
-            onDrill = drill,
+            onDrill = { more -> onSelect(steps + more) },
+            // A part's own editor writes back only its comparison, so new parts are added in the whole filter.
+            canAddParts = steps.lastOrNull() is SelectionStep.Filter,
         )
 
         is SelectionTarget.Extraction -> ExtractionEditor(
@@ -275,15 +290,24 @@ private fun SegmentEditor(
     )
 }
 
-/** One `where` restriction: a comparison one level down, so its sides are operands too. */
+/**
+ * One `where` restriction: a comparison one level down, so its sides are operands too — or, with `and`/`or`/`not`,
+ * its parts ([FilterPartsEditor]).
+ */
 @Suppress("FunctionNaming")
 @Composable
 private fun FilterEditor(
     filter: BuilderFilter,
     write: (BuilderFilter) -> Unit,
     onEdited: () -> Unit,
-    onDrill: (SelectionStep) -> Unit,
+    onDrill: (List<SelectionStep>) -> Unit,
+    canAddParts: Boolean,
 ) {
+    if (filter.parts.isNotEmpty()) {
+        FilterPartsEditor(filter = filter, write = write, onEdited = onEdited, onDrill = onDrill)
+        return
+    }
+
     fun update(value: BuilderFilter) {
         write(value)
         onEdited()
@@ -294,20 +318,20 @@ private fun FilterEditor(
     InspectorSection(title = "Left")
     OperandCard(
         operand = filter.left,
-        onDrill = { onDrill(SelectionStep.Left) },
+        onDrill = { onDrill(listOf(SelectionStep.Left)) },
         label = "a member of the element — or a document field, which the element shadows",
     )
     InspectorField(label = "Operator") {
         InspectorOptions(
             options = OperatorOptions.FILTER_OPERATORS,
             selected = filter.operator,
-            onSelect = { selected -> update(filter.copy(operator = selected)) },
+            onSelect = { selected -> update(OperandRules.withFilterOperator(filter = filter, operator = selected)) },
         )
     }
     InspectorSection(title = "Right")
     OperandCard(
         operand = filter.right,
-        onDrill = { onDrill(SelectionStep.Right) },
+        onDrill = { onDrill(listOf(SelectionStep.Right)) },
         label = if (filter.operator == OperatorOptions.IN) {
             "a written-out list, or the bare name of another field — a bare name stays a membership " +
                 "test rather than becoming text"
@@ -315,9 +339,17 @@ private fun FilterEditor(
             null
         },
     )
-    InspectorNote(
-        text = "A filter has no ignoreCase: normalize the member in the schema instead.",
+    InspectorToggle(
+        label = "ignoreCase",
+        checked = filter.ignoreCase,
+        // A read flag on another operator stays clearable.
+        enabled = filter.ignoreCase || OperandRules.filterSupportsIgnoreCase(operator = filter.operator),
+        onCheckedChange = { value -> update(filter.copy(ignoreCase = value)) },
+        hint = "compare text without regard to case; only with == and !=",
     )
+    if (canAddParts) {
+        AddFilterPart(filter = filter, update = ::update)
+    }
 }
 
 /** What the selection is anchored on — a row, or a statement in one branch. */
@@ -363,4 +395,68 @@ private fun anchorLabel(state: BuilderEditorState, anchor: InspectorAnchor): Str
         is SelectionTarget.Assignment -> target.assignment.name.ifBlank { "assignment" }
         else -> "row"
     }
+}
+
+private fun emitEdit(state: BuilderEditorState, anchor: InspectorAnchor, onDslChange: (String) -> Unit) {
+    // Re-derive the row's form first: an operand edit can have made a comparison expressible as a
+    // simple condition, and the two must never disagree with the text.
+    if (anchor is InspectorAnchor.Condition) {
+        RowForm.normalizeRow(state = state, rowId = anchor.conditionId)
+    }
+    BuilderToRuleDsl.generate(state = state)?.let(onDslChange)
+}
+
+private fun comparisonRowOf(state: BuilderEditorState, anchor: InspectorAnchor): MutableConditionNode.ComparisonLeaf? {
+    val condition = anchor as? InspectorAnchor.Condition ?: return null
+    return SelectionResolver.findNode(nodes = state.conditionNodes, id = condition.conditionId)
+        as? MutableConditionNode.ComparisonLeaf
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun InspectorTrail(
+    state: BuilderEditorState,
+    anchor: InspectorAnchor,
+    steps: List<SelectionStep>,
+    fields: BuilderCatalog,
+    onSelect: (List<SelectionStep>) -> Unit,
+) {
+    SelectionTrail(
+        anchorLabel = anchorLabel(state = state, anchor = anchor),
+        steps = steps,
+        labelAt = { index ->
+            stepLabel(
+                step = steps[index],
+                target = resolve(state = state, anchor = anchor, steps = steps.take(n = index + 1), catalog = fields),
+            )
+        },
+        onNavigate = onSelect,
+    )
+    SectionDivider()
+}
+
+/** A keyed-sum row (C-21) edits only its comparison here; its sums are edited in their own view. */
+@Suppress("FunctionNaming", "LongParameterList")
+@Composable
+private fun ComparisonTargetEditor(
+    comparison: MutableBuilderComparison,
+    state: BuilderEditorState,
+    fields: BuilderCatalog,
+    onEdited: () -> Unit,
+    onSelect: (List<SelectionStep>) -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val keyed = ExpressionShapes.keyedSums(left = comparison.left, right = comparison.right)
+    if (keyed.isNotEmpty()) {
+        KeyedComparisonEditor(comparison = comparison, views = keyed, onEdited = onEdited, onMessage = onMessage)
+        return
+    }
+    ComparisonEditor(
+        comparison = comparison,
+        state = state,
+        fields = fields,
+        onEdited = onEdited,
+        onSelect = onSelect,
+        onMessage = onMessage,
+    )
 }

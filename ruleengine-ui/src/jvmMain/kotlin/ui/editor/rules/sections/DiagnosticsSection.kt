@@ -25,14 +25,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import ruleengine.core.errors.Severity
 import ruleengine.core.errors.ValidationDiagnostic
-import ui.AccentGreen
-import ui.AccentOrange
-import ui.AccentRed
 import ui.BgElevated
 import ui.BorderColor
 import ui.TextPrimary
 import ui.TextSecondary
 import ui.components.StatusBadge
+import ui.components.header.model.BadgeTone
 import ui.diagnostics.DiagnosticMapper
 import ui.diagnostics.DiagnosticsPanel
 import ui.diagnostics.QuickFixes
@@ -181,14 +179,14 @@ private fun DiagnosticsHeader(
         val errors = diagnostics.count { it.severity == Severity.ERROR }
         val warnings = diagnostics.count { it.severity == Severity.WARNING }
         if (errors > 0) {
-            StatusBadge(label = "$errors error${Plurals.suffix(count = errors)}", color = AccentRed)
+            StatusBadge(label = "$errors error${Plurals.suffix(count = errors)}", tone = BadgeTone.ERROR)
         }
         if (warnings > 0) {
-            StatusBadge(label = "$warnings warning${Plurals.suffix(count = warnings)}", color = AccentOrange)
+            StatusBadge(label = "$warnings warning${Plurals.suffix(count = warnings)}", tone = BadgeTone.WARNING)
         }
         // Only after a validation has actually run: an untouched editor has no diagnostics either.
         if (diagnostics.isEmpty() && hasValidationText) {
-            StatusBadge(label = "No issues", color = AccentGreen)
+            StatusBadge(label = "No issues", tone = BadgeTone.SUCCESS)
         }
     }
 }

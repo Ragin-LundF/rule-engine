@@ -136,6 +136,51 @@ class OutcomeMapGroupingTest {
         assertTrue(actual = outcomeSourcesOf(rule = rule).any { source -> source.hasKey() })
     }
 
+    /** Two files declaring one id is one rule, so a bucket never says "2 rules" for the same rule twice. */
+    @Test
+    fun `a rule id seen twice is one rule in the map and its counts`() {
+        val map = outcomeMapOf(rules = parse(OUTRIGHT_RED) + parse(OUTRIGHT_RED))
+
+        assertEquals(expected = 1, actual = map.grouped.size)
+        assertEquals(expected = 1, actual = map.buckets.getValue("assessment:RED").distinctRuleCount())
+        assertEquals(expected = 1, actual = map.edges.size)
+    }
+
+    @Test
+    fun `the map draws one edge per rule and value, however many branches reach it`() {
+        val map = outcomeMapOf(rules = parse(TIERED + "\n" + OUTRIGHT_RED))
+
+        assertEquals(
+            expected = setOf(
+                "rule:tier" to "outcome:assessment:GREEN",
+                "rule:tier" to "outcome:assessment:RED",
+                "rule:blocked" to "outcome:assessment:RED",
+            ),
+            actual = map.edges.map { edge -> edge.from to edge.to }.toSet(),
+        )
+    }
+
+    @Test
+    fun `a rule with only a variable argument is listed apart, not dropped`() {
+        val map = outcomeMapOf(
+            rules = parse(
+                """
+                rule "reports" {
+                  description "d"
+                  when
+                    amount >= 1000
+                  then
+                    set why = "big"
+                    assessment ${'$'}why
+                }
+                """.trimIndent()
+            ) + parse(OUTRIGHT_RED),
+        )
+
+        assertEquals(expected = listOf("reports"), actual = map.ungrouped.map { rule -> rule.id })
+        assertEquals(expected = listOf("blocked"), actual = map.grouped.map { rule -> rule.id })
+    }
+
     private fun parse(dsl: String) = Parser(input = dsl).parseRules()
 
     private companion object {

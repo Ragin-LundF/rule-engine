@@ -32,6 +32,7 @@ internal val LabelNot: Color get() = palette.labelNot
 internal val LabelActions: Color get() = palette.labelActions
 internal val LabelField: Color get() = palette.labelField
 internal val LabelOp: Color get() = palette.labelOp
+internal val OperatorBg: Color get() = palette.operatorBg
 internal val LabelValue: Color get() = palette.labelValue
 internal val LabelActionName: Color get() = palette.labelActionName
 internal val LabelArg: Color get() = palette.labelArg

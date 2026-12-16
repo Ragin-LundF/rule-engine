@@ -1,12 +1,11 @@
 package ui.project
 
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.TextFieldValue
 import ruleengine.manifest.ManifestLoader
-import ruleengine.manifest.ManifestPathResolver
-import ruleengine.schema.ActionSchemaLoader
-import ruleengine.schema.FieldSchemaLoader
 import ui.editor.rules.RuleEditorState
 import ui.editor.rules.model.StatusKind
 import ui.manifest.ManifestYamlBridge
@@ -22,8 +21,9 @@ import ui.project.io.AtomicFiles
 import ui.project.io.ProjectLoader
 import ui.project.io.ProjectSaver
 import ui.project.manifest.ManifestEntryRemoval
+import ui.project.manifest.activePathsDifferFrom
 import ui.project.manifest.toEditorState
-import ui.project.manifest.toProjectEntries
+import ui.project.manifest.withManifestEdits
 import ui.project.model.ProjectEntry
 import ui.project.model.ProjectFileKind
 import ui.project.model.ProjectSession
@@ -75,6 +75,9 @@ class ProjectWorkspace(
     val session: MutableState<ProjectSession?> = mutableStateOf(value = null)
     val dialog: MutableState<ProjectDialog?> = mutableStateOf(value = null)
     val closeRequested: MutableState<Boolean> = mutableStateOf(value = false)
+
+    /** Counts open, new and sample loads: everything addressed before one of them belongs to another project. */
+    val replacements: MutableState<Int> = mutableStateOf(value = 0)
     private val dirtyTracker = ProjectDirtyTracker(state = state, dirtyState = dirtyState, session = session)
 
     private var approvals: ProjectSaveApprovals = ProjectSaveApprovals()
@@ -91,9 +94,11 @@ class ProjectWorkspace(
      * Provenance, not a mode: [loadSample] already clears [session], so on its own this changes
      * nothing. It exists so that a session appearing from anywhere else cannot become the save target
      * for buffers that never came out of it — which is precisely the bug that made loading a sample
-     * over an open project write the sample into that project's directory.
+     * over an open project write the sample into that project's directory. Snapshot state, because the
+     * app bar names a sample as one.
      */
-    private var buffersFromSample: Boolean = false
+    var buffersFromSample: Boolean by mutableStateOf(value = false)
+        private set
 
     val isDirty: Boolean
         get() {
@@ -125,7 +130,7 @@ class ProjectWorkspace(
         when (val result = loader.load(manifestPath = manifestPath, into = state)) {
             is ProjectLoadResult.Loaded -> {
                 adoptLoadedSession(loaded = result.session)
-                reportOpened(session = result.session)
+                state.reportOpened(session = result.session)
             }
 
             is ProjectLoadResult.Failed -> {
@@ -143,6 +148,7 @@ class ProjectWorkspace(
         scratchActionsLink = null
         buffersFromSample = false
         dirtyTracker.baselinesChanged()
+        replacements.value++
     }
 
     private fun performNew() {
@@ -154,6 +160,7 @@ class ProjectWorkspace(
         scratchActionsLink = null
         buffersFromSample = false
         dirtyTracker.baselinesChanged()
+        replacements.value++
         state.setStatus(msg = "New project", kind = StatusKind.IDLE)
     }
 
@@ -185,6 +192,7 @@ class ProjectWorkspace(
         buffersFromSample = true
         applyToEditor()
         dirtyTracker.baselinesChanged()
+        replacements.value++
     }
 
     fun requestClose() {
@@ -223,11 +231,14 @@ class ProjectWorkspace(
     }
 
     /**
-     * Adds an empty entry and switches to it.
+     * Adds an empty entry and switches to it, guarded like [selectEntry]: the switch replaces every
+     * buffer. While the unsaved-work question is open nothing is added, so Cancel leaves no trace.
      *
      * Nothing is written: the entry exists in the manifest with an id and no files until the user
      * gives it a schema, actions or rules and saves. Creating placeholder files here would litter the
      * project with empty YAML for an entry the user may yet abandon.
+     *
+     * @return false when the name is refused; true when the entry was added or waits for the answer.
      */
     fun addEntry(entryId: String): Boolean {
         val current = session.value ?: run {
@@ -248,11 +259,17 @@ class ProjectWorkspace(
             return false
         }
 
-        val added = current.copy(entries = current.entries + ProjectEntry(id = trimmed))
-        session.value = added
-        syncManifestBuffers()
-        performSelectEntry(entryId = trimmed)
+        guardUnsavedWork(action = PendingProjectAction.AddEntry(entryId = trimmed)) {
+            performAddEntry(entryId = trimmed)
+        }
         return true
+    }
+
+    private fun performAddEntry(entryId: String) {
+        val current = session.value ?: return
+        session.value = current.copy(entries = current.entries + ProjectEntry(id = entryId))
+        syncManifestBuffers()
+        performSelectEntry(entryId = entryId)
     }
 
     /** A name no existing entry uses, so "+ Add entry" never has to fail on the first click. */
@@ -274,6 +291,17 @@ class ProjectWorkspace(
         }
         if (current.entry(id = entryId) == null) return
 
+        if (entryId != current.activeEntryId) {
+            askRemoveEntry(entryId = entryId)
+            return
+        }
+        guardUnsavedWork(action = PendingProjectAction.RemoveEntry(entryId = entryId)) {
+            askRemoveEntry(entryId = entryId)
+        }
+    }
+
+    private fun askRemoveEntry(entryId: String) {
+        val current = session.value ?: return
         dialog.value = ProjectDialog.RemoveEntry(
             entryId = entryId,
             deletable = ManifestEntryRemoval.deletableFiles(session = current, entryId = entryId),
@@ -343,37 +371,60 @@ class ProjectWorkspace(
      * Applies what the Manifest area edited back onto the session.
      *
      * The session is the source of truth; without this the saver would regenerate the manifest from
-     * the session and silently throw away everything typed in that area.
+     * the session and silently throw away everything typed in that area. A changed path of the open
+     * entry reloads its files, so that edit asks first, like [selectEntry].
      */
     fun applyManifestEditorState(edited: ManifestEditorState) {
-        val current = session.value ?: return
-        val entries = edited.toProjectEntries().filter { it.id.isNotBlank() }
-        if (entries.isEmpty()) return
-
-        val activeBefore = current.active
-        val active = entries.firstOrNull { it.id == current.activeEntryId } ?: entries.first()
-        val updated = current.copy(
-            entries = entries,
-            activeEntryId = active.id,
-            manifestName = edited.name.takeIf { it.isNotBlank() },
-        )
+        val current = session.value ?: run {
+            state.refuse(
+                msg = "Edit not applied: save the project first — a sample has no manifest file to change",
+                kind = StatusKind.ERROR,
+            )
+            return
+        }
+        val updated = current.withManifestEdits(edited = edited) ?: run {
+            val openEntry = current.activeEntryId.ifBlank { "(no id)" }
+            state.refuse(
+                msg = "Edit not applied: the open entry $openEntry has to stay, under an id no other entry uses",
+                kind = StatusKind.ERROR,
+            )
+            return
+        }
         if (updated == current) return
+        if (!updated.activePathsDifferFrom(other = current)) {
+            performApplyManifest(edited = edited)
+            return
+        }
+        val pending = PendingProjectAction.ApplyManifest(edited = edited, basis = current.toEditorState())
+        guardUnsavedWork(action = pending) { performApplyManifest(edited = edited) }
+    }
 
+    /** The edit was made on [PendingProjectAction.ApplyManifest.basis]; over anything else it would undo work. */
+    private fun resumeApplyManifest(action: PendingProjectAction.ApplyManifest) {
+        if (session.value?.toEditorState() != action.basis) {
+            dialog.value = ProjectDialog.Error(
+                title = "Manifest edit not applied",
+                message = "Saving changed the manifest, so the edit no longer fits it. Please make it again.",
+            )
+            return
+        }
+        performApplyManifest(edited = action.edited)
+    }
+
+    private fun performApplyManifest(edited: ManifestEditorState) {
+        val current = session.value ?: return
+        val updated = current.withManifestEdits(edited = edited) ?: return
         session.value = updated
         syncManifestBuffers()
 
-        // Only a change to what the active entry points at can invalidate the buffers on screen.
-        val pathsChanged = active.schemaLink != activeBefore.schemaLink ||
-                active.actionsLink != activeBefore.actionsLink ||
-                active.ruleFiles != activeBefore.ruleFiles
-        if (pathsChanged) {
-            performSelectEntry(entryId = active.id)
+        if (updated.activePathsDifferFrom(other = current)) {
+            performSelectEntry(entryId = updated.activeEntryId)
         } else {
             // A rename changes the id and nothing else, so there is nothing to reload — but the editor's
             // own entry selection still has to follow. Without this it keeps pointing at an id the
             // manifest no longer has, `currentEntryRulePaths()` finds nothing, and the next
             // `loadRuleFiles` replaces every rule file in the working copy with an empty map.
-            adoptActiveEntry(entryId = active.id)
+            adoptActiveEntry(entryId = updated.activeEntryId)
             dirtyTracker.baselinesChanged()
         }
     }
@@ -623,16 +674,37 @@ class ProjectWorkspace(
             PendingProjectAction.NewProject -> performNew()
             PendingProjectAction.CloseWindow -> closeRequested.value = true
             is PendingProjectAction.SwitchEntry -> performSelectEntry(entryId = action.entryId)
+            is PendingProjectAction.AddEntry -> performAddEntry(entryId = action.entryId)
+            is PendingProjectAction.RemoveEntry -> askRemoveEntry(entryId = action.entryId)
+            is PendingProjectAction.ApplyManifest -> resumeApplyManifest(action = action)
+            is PendingProjectAction.LinkFile -> applyLink(kind = action.kind, path = action.path)
+            is PendingProjectAction.UnlinkFile -> performUnlink(kind = action.kind)
         }
     }
 
     /**
-     * A switch of entry replaces the buffers but keeps the session, so only edited buffers are at stake
-     * there — asking about a manifest change it carries along would offer a "Discard" that discards
-     * nothing.
+     * A switch of entry (also to a new one, or after removing or re-pathing the open one) replaces the
+     * buffers but keeps the session, so only edited buffers are at stake there — asking about a
+     * manifest change it carries along would offer a "Discard" that discards nothing.
      */
     private inline fun guardUnsavedWork(action: PendingProjectAction, body: () -> Unit) {
-        val atStake = if (action is PendingProjectAction.SwitchEntry) dirtyTracker.buffersDirty() else isDirty
+        // One gesture can raise two questions (a click that first blurs a path field, which commits it);
+        // replacing the open one would drop the action it holds without a word.
+        if (dialog.value != null) {
+            state.refuse(msg = "Answer the open question first", kind = StatusKind.ERROR)
+            return
+        }
+        val atStake = when (action) {
+            PendingProjectAction.OpenProject,
+            PendingProjectAction.NewProject,
+            PendingProjectAction.CloseWindow,
+            -> isDirty
+
+            // Only that one buffer is replaced, so only its edits are at stake.
+            is PendingProjectAction.LinkFile -> dirtyTracker.bufferDirty(kind = action.kind)
+            is PendingProjectAction.UnlinkFile -> dirtyTracker.bufferDirty(kind = action.kind)
+            else -> dirtyTracker.buffersDirty()
+        }
         if (atStake) {
             dialog.value = ProjectDialog.UnsavedChanges(
                 projectName = session.value?.displayName ?: "This project",
@@ -676,13 +748,17 @@ class ProjectWorkspace(
     // ── Linking shared schema / action files ──────────────────────────────────
 
     fun linkSchema() {
-        val path = pickSchemaFilePath() ?: return
-        applyLink(kind = ProjectFileKind.SCHEMA, path = path)
+        val path = chooseFileOfKind(ManifestPathKind.SCHEMA) ?: return
+        guardUnsavedWork(action = PendingProjectAction.LinkFile(kind = ProjectFileKind.SCHEMA, path = path)) {
+            applyLink(kind = ProjectFileKind.SCHEMA, path = path)
+        }
     }
 
     fun linkActions() {
-        val path = pickActionsFilePath() ?: return
-        applyLink(kind = ProjectFileKind.ACTIONS, path = path)
+        val path = chooseFileOfKind(ManifestPathKind.ACTIONS) ?: return
+        guardUnsavedWork(action = PendingProjectAction.LinkFile(kind = ProjectFileKind.ACTIONS, path = path)) {
+            applyLink(kind = ProjectFileKind.ACTIONS, path = path)
+        }
     }
 
     /**
@@ -697,27 +773,13 @@ class ProjectWorkspace(
             return
         }
 
-        when (kind) {
-            ProjectFileKind.SCHEMA -> {
-                state.schemaText.value = content
-                state.schemaFieldValue.value = TextFieldValue(text = content)
-                state.parsedSchema.value = runCatching {
-                    FieldSchemaLoader.loadFromString(content = content, nameHint = path.fileName.toString())
-                }.getOrNull()
-                dirtyState.markClean(key = ProjectDirtyState.SCHEMA, content = content)
-            }
-
-            ProjectFileKind.ACTIONS -> {
-                state.actionSchemaText.value = content
-                state.actionFieldValue.value = TextFieldValue(text = content)
-                state.parsedActionSchema.value = runCatching {
-                    ActionSchemaLoader.loadFromString(content = content)
-                }.getOrNull()
-                dirtyState.markClean(key = ProjectDirtyState.ACTIONS, content = content)
-            }
-
-            ProjectFileKind.RULE -> return
-        }
+        if (kind == ProjectFileKind.RULE) return
+        state.loadLinkedBuffer(
+            kind = kind,
+            content = content,
+            fileName = path.fileName.toString(),
+            dirtyState = dirtyState,
+        )
 
         val current = session.value
         if (current == null) {
@@ -725,13 +787,7 @@ class ProjectWorkspace(
             if (kind == ProjectFileKind.SCHEMA) scratchSchemaLink = path else scratchActionsLink = path
         } else {
             val relative = ProjectPaths.relativize(root = current.root, target = path)
-            session.value = current.withActive { entry ->
-                if (kind == ProjectFileKind.SCHEMA) {
-                    entry.copy(schemaLink = relative)
-                } else {
-                    entry.copy(actionsLink = relative)
-                }
-            }
+            session.value = current.withActive { entry -> entry.withLink(kind = kind, link = relative) }
             syncManifestBuffers()
         }
 
@@ -740,27 +796,14 @@ class ProjectWorkspace(
     }
 
     fun unlink(kind: ProjectFileKind) {
-        when (kind) {
-            ProjectFileKind.SCHEMA -> {
-                state.schemaText.value = ""
-                state.schemaFieldValue.value = TextFieldValue(text = "")
-                state.parsedSchema.value = null
-                dirtyState.forget(key = ProjectDirtyState.SCHEMA)
-                scratchSchemaLink = null
-                session.value = session.value?.withActive { entry -> entry.copy(schemaLink = null) }
-            }
+        guardUnsavedWork(action = PendingProjectAction.UnlinkFile(kind = kind)) { performUnlink(kind = kind) }
+    }
 
-            ProjectFileKind.ACTIONS -> {
-                state.actionSchemaText.value = ""
-                state.actionFieldValue.value = TextFieldValue(text = "")
-                state.parsedActionSchema.value = null
-                dirtyState.forget(key = ProjectDirtyState.ACTIONS)
-                scratchActionsLink = null
-                session.value = session.value?.withActive { entry -> entry.copy(actionsLink = null) }
-            }
-
-            ProjectFileKind.RULE -> return
-        }
+    private fun performUnlink(kind: ProjectFileKind) {
+        if (kind == ProjectFileKind.RULE) return
+        state.clearLinkedBuffer(kind = kind, dirtyState = dirtyState)
+        if (kind == ProjectFileKind.SCHEMA) scratchSchemaLink = null else scratchActionsLink = null
+        session.value = session.value?.withActive { entry -> entry.withLink(kind = kind, link = null) }
         syncManifestBuffers()
         dirtyTracker.baselinesChanged()
         state.setStatus(msg = "Unlinked ${kind.label}", kind = StatusKind.IDLE)
@@ -770,7 +813,7 @@ class ProjectWorkspace(
     fun exportShared(kind: ProjectFileKind) {
         val content = if (kind == ProjectFileKind.SCHEMA) state.schemaText.value else state.actionSchemaText.value
         if (content.isBlank()) {
-            state.setStatus(msg = "Nothing to save", kind = StatusKind.IDLE)
+            state.refuse(msg = "Nothing to save", kind = StatusKind.IDLE)
             return
         }
 
@@ -790,31 +833,8 @@ class ProjectWorkspace(
         }
 
         state.setStatus(msg = "Saved ${target.fileName}", kind = StatusKind.SUCCESS)
-        if (target != linkedPath(kind = kind)) {
+        if (target != session.value?.linkedPath(kind = kind)) {
             dialog.value = ProjectDialog.LinkAfterExport(kind = kind, exported = target)
         }
-    }
-
-    private fun linkedPath(kind: ProjectFileKind): Path? {
-        val current = session.value ?: return null
-        val link = if (kind == ProjectFileKind.SCHEMA) current.schemaLink else current.actionsLink
-        return link?.let { ManifestPathResolver.resolveAllowingEscape(baseDir = current.root, relativePath = it) }
-    }
-
-    /** Says plainly what opened, including what could not be found, rather than a flat "loaded". */
-    private fun reportOpened(session: ProjectSession) {
-        val missing = session.missingFiles
-        if (missing.isEmpty()) {
-            state.setStatus(
-                msg = "Opened ${session.displayName} — ${session.ruleFiles.size} rule file(s)",
-                kind = StatusKind.SUCCESS,
-            )
-            return
-        }
-        state.setStatus(
-            msg = "Opened ${session.displayName} — ${missing.size} referenced file(s) missing: " +
-                    missing.joinToString(separator = ", ") { it.relativePath },
-            kind = StatusKind.ERROR,
-        )
     }
 }

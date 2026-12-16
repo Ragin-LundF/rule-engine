@@ -10,6 +10,7 @@ import ruleengine.dsl.ast.literal.StringLiteral
 import ruleengine.dsl.ast.literal.VariableRefLiteral
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathStep
+import ui.builder.model.LiteralKind
 import ui.builder.model.LiteralValue
 
 // The literal half of the AST mapping, split from `ValueExpressionMapper` because a literal is read
@@ -27,14 +28,12 @@ import ui.builder.model.LiteralValue
  */
 internal fun literalToOperand(lit: LiteralAst): BuilderOperand? {
     return when (lit) {
-        is StringLiteral -> BuilderOperand.Literal(text = lit.value, numeric = false)
-        is NumberLiteral -> BuilderOperand.Literal(text = lit.value, numeric = true)
-        // Rendered unquoted by `OperandText.literalToDsl`, so `isActive == true` stays a boolean
-        // comparison instead of turning into one against the text "true".
-        is BooleanLiteral -> BuilderOperand.Literal(text = lit.value.toString(), numeric = false)
+        is StringLiteral -> BuilderOperand.Literal(text = lit.value, kind = LiteralKind.TEXT)
+        is NumberLiteral -> BuilderOperand.Literal(text = lit.value, kind = LiteralKind.NUMBER)
+        is BooleanLiteral -> BuilderOperand.Literal(text = lit.value.toString(), kind = LiteralKind.BOOLEAN)
         is ListLiteral -> lit.items
-            .map { item -> literalText(lit = item) ?: return null }
-            .let { items -> BuilderOperand.ListLiteral(items = items) }
+            .map { item -> listItem(lit = item) ?: return null }
+            .let { items -> BuilderOperand.ListLiteral(items = items.map { item -> item.text }, readItems = items) }
         // A variable read rides on the path operand, the same way `VariableRefAst` does: a single
         // segment named `$total` is written out verbatim and survives the round-trip as itself.
         is VariableRefLiteral -> BuilderOperand.FieldRef(path = listOf(BuilderPathStep(name = "\$${lit.name}")))
@@ -45,36 +44,33 @@ internal fun literalToOperand(lit: LiteralAst): BuilderOperand? {
 /** A literal decomposed for a plain condition row, which holds `between` bounds and lists apart. */
 internal fun literalToValue(lit: LiteralAst): LiteralValue? {
     return when (lit) {
-        is StringLiteral -> LiteralValue(value = lit.value)
-        is NumberLiteral -> LiteralValue(value = lit.value)
-        is BooleanLiteral -> LiteralValue(value = lit.value.toString())
+        is StringLiteral -> LiteralValue(value = lit.value, kind = LiteralKind.TEXT)
+        is NumberLiteral -> LiteralValue(value = lit.value, kind = LiteralKind.NUMBER)
+        is BooleanLiteral -> LiteralValue(value = lit.value.toString(), kind = LiteralKind.BOOLEAN)
+        // An item a list row cannot hold (a nested list) gives null: the caller keeps the list as written.
         is ListLiteral -> {
-            val items = lit.items.map { item ->
-                when (item) {
-                    is StringLiteral -> item.value
-                    is NumberLiteral -> item.value
-                    else -> return null
-                }
-            }
-            LiteralValue(value = "", listItems = items)
+            val items = lit.items.map { item -> listItem(lit = item) ?: return null }
+            LiteralValue(
+                value = "",
+                listItems = items.map { item -> item.text },
+                listItemKinds = items.map { item -> item.kind },
+            )
         }
         is BetweenLiteral -> LiteralValue(value = lit.low, valueTo = lit.high)
-        is VariableRefLiteral -> LiteralValue(value = "\$${lit.name}")
-        // `$1` — the capture group of the action's own `extract` clause. Written back out bare by
-        // `BuilderToRuleDsl.renderAction`: `OperandText.quoteUnlessNumeric` deliberately keeps an
-        // all-digit `$name` quoted, because outside an extraction it is a literal such as a `$100` price.
-        is ExtractionRefLiteral -> LiteralValue(value = "\$${lit.groupIndex}")
+        is VariableRefLiteral -> LiteralValue(value = "\$${lit.name}", kind = LiteralKind.VARIABLE)
+        // `$1` — the capture group of the action's own `extract` clause, written back bare by its kind.
+        is ExtractionRefLiteral -> LiteralValue(value = "\$${lit.groupIndex}", kind = LiteralKind.VARIABLE)
         else -> null
     }
 }
 
-/** A literal as the bare text a list item or a membership source is written with. */
-internal fun literalText(lit: LiteralAst): String? {
+/** A list item as its text and the kind it was written with. */
+private fun listItem(lit: LiteralAst): BuilderOperand.Literal? {
     return when (lit) {
-        is StringLiteral -> lit.value
-        is NumberLiteral -> lit.value
-        is BooleanLiteral -> lit.value.toString()
-        is VariableRefLiteral -> "\$${lit.name}"
+        is StringLiteral -> BuilderOperand.Literal(text = lit.value, kind = LiteralKind.TEXT)
+        is NumberLiteral -> BuilderOperand.Literal(text = lit.value, kind = LiteralKind.NUMBER)
+        is BooleanLiteral -> BuilderOperand.Literal(text = lit.value.toString(), kind = LiteralKind.BOOLEAN)
+        is VariableRefLiteral -> BuilderOperand.Literal(text = "\$${lit.name}", kind = LiteralKind.VARIABLE)
         else -> null
     }
 }

@@ -1,0 +1,116 @@
+# Corpus: aggregates, value functions, arithmetic and path decorations.
+
+rule "c-aggregate-setup" {
+  when
+    1 == 1
+
+  then
+    set minGap = 10
+    set maxAvg = 250.5
+    set quota = 0.3
+    set cutoff = "2026-06-30"
+    set minDays = 14
+}
+
+rule "c-aggregates" {
+  when
+    count(orders) > 2
+    and sum(orders.gross) > 1000
+    and subtract(orders.gross) > 0
+    and avg(orders.gross) >= 25
+    and median(orders.gross) < 500
+    and max(orders.gross) <= 2000
+    and min(orders.gross) >= 1
+
+  then
+    label "busy"
+}
+
+rule "c-arithmetic" {
+  when
+    sum(orders.gross) - abs(sum(refunds.net)) > $minGap
+    and sum(orders.gross) / count(orders) < $maxAvg
+    and count(refunds) < count(orders) * $quota
+    and (sum(orders.gross) + sum(refunds.net)) / count(orders) > 10
+
+  then
+    mark "net-positive"
+}
+
+rule "c-value-functions" {
+  when
+    abs(sum(refunds.net)) > 100
+    and daysBetween(placedOn, shippedAt) >= 2
+    and daysBetween(customer.joinedOn, "2026-04-01") >= 90
+    and default(customer.creditLimit, 0) >= 500
+
+  then
+    mark "slow-shipping"
+}
+
+rule "c-predicates" {
+  when
+    every(orders[paid == true])
+    and any(orders[status == "open"])
+    and isAvailable(customer)
+    and isEmpty(refunds)
+    and isPresent(orders)
+    and isMissing(dueOn)
+
+  then
+    label "clean-history"
+}
+
+rule "c-filters" {
+  when
+    count(orders[status == "paid"]) > 0
+    and sum(orders[status == "paid"].gross) > sum(orders[gross > 0].gross) * 0.03
+    and count(orders[status == "paid"][gross > 100]) >= 2
+    and sum(orders[status == "paid"].items[price > 0].price) > 500
+    and count(orders[origin.hub == "north"]) > 0
+    and count(orders[monthKey in ledger.closedMonths]) > 0
+
+  then
+    label "paid-orders"
+}
+
+rule "c-filter-functions" {
+  when
+    count(orders[daysBetween(placedOn, $cutoff) >= $minDays]) > 0
+    and count(orders[qty >= $minGap]) > 0
+
+  then
+    mark "old-orders"
+}
+
+rule "c-slices-and-sorting" {
+  when
+    sum(take(orders, 3).gross) > 500
+    and count(takeLast(orders, 10)[paid == false]) >= 3
+    and sum(take(sortBy(orders, "gross", desc), 3).gross) > 5000
+    and count(sortBy(orders, "placedOn", asc)) > 0
+
+  then
+    label "top-orders"
+}
+
+rule "c-or-empty" {
+  when
+    sum(orEmpty(refunds)[monthKey in ledger.closedMonths].net) < 50
+    and count(orEmpty(refunds)) == 0
+
+  then
+    label "no-refunds"
+}
+
+rule "c-decorated-predicates" {
+  when
+    any(take(orders, 5)[qty >= 1])
+    and not any(orders[status == "lost"])
+    and isEmpty(orEmpty(refunds))
+    and not isAvailable(orEmpty(refunds))
+    and sortBy(labels, asc) contains "vip"
+
+  then
+    mark "fresh"
+}

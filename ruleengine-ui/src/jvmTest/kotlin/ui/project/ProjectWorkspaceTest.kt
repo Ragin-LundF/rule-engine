@@ -3,6 +3,7 @@ package ui.project
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.CoroutineScope
 import ui.editor.rules.RuleEditorState
+import ui.project.model.ProjectFileKind
 import ui.project.model.dialog.PendingProjectAction
 import ui.project.model.dialog.ProjectDialog
 import java.nio.file.Files
@@ -25,6 +26,17 @@ class ProjectWorkspaceTest {
 
         val dialog = assertIs<ProjectDialog.UnsavedChanges>(value = workspace.dialog.value)
         assertEquals(expected = PendingProjectAction.OpenProject, actual = dialog.pending)
+    }
+
+    @Test
+    fun `saving a blank schema elsewhere is refused with a toast and a status`() {
+        val state = scratchState()
+        val workspace = ProjectWorkspace(state = state)
+
+        workspace.exportShared(kind = ProjectFileKind.SCHEMA)
+
+        assertEquals(expected = "Nothing to save", actual = state.toast.message)
+        assertEquals(expected = "Nothing to save", actual = state.status.value)
     }
 
     /**

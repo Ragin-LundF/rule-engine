@@ -5,7 +5,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import ui.editor.yaml.YamlModelSync
 import ui.schema.SchemaEditorPanel
+import ui.schema.model.FieldReadersModel
 import ui.schema.model.SchemaEditorState
+import ui.schema.model.SchemaFoldModel
 import ui.workbench.model.mode.SchemaMode
 
 /**
@@ -17,11 +19,13 @@ import ui.workbench.model.mode.SchemaMode
 fun SchemaAreaScreen(
     sync: YamlModelSync<SchemaEditorState>,
     mode: SchemaMode,
+    fold: SchemaFoldModel,
+    onFoldChange: (SchemaFoldModel) -> Unit,
 
     modifier: Modifier = Modifier,
     onInspectField: ((path: String) -> Unit)? = null,
     selectedFieldPath: String? = null,
-    readBy: Map<String, Int> = emptyMap(),
+    readBy: FieldReadersModel = FieldReadersModel(),
     onMessage: (String) -> Unit = {},
     yamlEditor: @Composable (
         value: TextFieldValue,
@@ -39,6 +43,8 @@ fun SchemaAreaScreen(
     SchemaEditorPanel(
         sync = sync,
         mode = mode,
+        fold = fold,
+        onFoldChange = onFoldChange,
         modifier = modifier,
         onInspectField = onInspectField,
         selectedFieldPath = selectedFieldPath,

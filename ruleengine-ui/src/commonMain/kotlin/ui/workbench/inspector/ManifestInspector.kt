@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import ui.components.input.ChooseButton
 import ui.components.input.OrderedListEditor
 import ui.components.input.PathField
@@ -23,7 +23,9 @@ import ui.manifest.collectionNames
 import ui.manifest.model.EditableManifestEntry
 import ui.manifest.model.ManifestEditorState
 import ui.manifest.model.ManifestPathKind
+import ui.manifest.model.withRuleMoved
 import ui.manifest.scopeIssue
+import ui.theme.dimens.ControlDimens
 
 /**
  * The editing surface for the manifest, and for the entry the project saves against.
@@ -60,7 +62,7 @@ fun ManifestInspector(
     choosePathDisabledReason: String? = null,
 ) {
     BoxWithConstraints(modifier = modifier) {
-        val wide = maxWidth >= WIDE_FROM
+        val wide = maxWidth >= ControlDimens.INSPECTOR_WIDE_MIN_WIDTH
         val editable = !manifest.isReadOnly
         val entryIndex = manifest.entries.indexOfFirst { entry -> entry.id == activeEntryId }
             .takeIf { index -> index >= 0 }
@@ -71,12 +73,12 @@ fun ManifestInspector(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(state = rememberScrollState())
-                .padding(horizontal = if (wide) 18.dp else 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+                .padding(horizontal = ControlDimens.PAD, vertical = ControlDimens.COL_GAP),
+            verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
         ) {
             InspectorHeading(title = manifest.name.ifBlank { "manifest" }, kind = "Manifest")
 
-            InspectorGroup(title = "Identity")
+            InspectorGroup(kind = InspectorKind.RULE, title = "Identity")
             InspectorTextField(
                 label = "name",
                 value = manifest.name,
@@ -87,6 +89,7 @@ fun ManifestInspector(
             )
 
             InspectorGroup(
+                kind = InspectorKind.RULE,
                 title = "Entries",
                 note = "${manifest.entries.size} " + if (manifest.entries.size == 1) "entry" else "entries",
             )
@@ -95,22 +98,26 @@ fun ManifestInspector(
                 return@BoxWithConstraints
             }
 
-            EntrySection(
-                entry = entry,
-                editable = editable,
-                wide = wide,
-                fieldTypes = fieldTypes,
-                choosePath = choosePath,
-                choosePathDisabledReason = choosePathDisabledReason,
-                onEntryChange = { updated ->
-                    onManifestChange(
-                        manifest.copy(
-                            entries = manifest.entries.toMutableList()
-                                .also { list -> list[entryIndex] = updated },
-                        ),
-                    )
-                },
-            )
+            // Keyed, so a switch of entry under a focused field disposes it — which commits the draft
+            // through the guarded path rather than resetting it to the next entry's value.
+            key(entryIndex) {
+                EntrySection(
+                    entry = entry,
+                    editable = editable,
+                    wide = wide,
+                    fieldTypes = fieldTypes,
+                    choosePath = choosePath,
+                    choosePathDisabledReason = choosePathDisabledReason,
+                    onEntryChange = { updated ->
+                        onManifestChange(
+                            manifest.copy(
+                                entries = manifest.entries.toMutableList()
+                                    .also { list -> list[entryIndex] = updated },
+                            ),
+                        )
+                    },
+                )
+            }
         }
     }
 }
@@ -168,14 +175,14 @@ private fun SchemaPathFields(
     choosePathDisabledReason: String?,
     onEntryChange: (EditableManifestEntry) -> Unit,
 ) {
-    InspectorGroup(title = "Files")
+    InspectorGroup(kind = InspectorKind.RULE, title = "Files")
     PathField(
         label = "field schema",
         value = entry.schemaPath,
         placeholder = "schema.yaml",
         enabled = editable,
         wide = wide,
-        onValueChange = { text -> onEntryChange(entry.copy(schemaPath = text)) },
+        onCommit = { text -> onEntryChange(entry.copy(schemaPath = text)) },
         onChoose = choosePath?.let { pick ->
             { pick(ManifestPathKind.SCHEMA)?.let { path -> onEntryChange(entry.copy(schemaPath = path)) } }
         },
@@ -187,7 +194,7 @@ private fun SchemaPathFields(
         placeholder = "actions.yaml",
         enabled = editable,
         wide = wide,
-        onValueChange = { text -> onEntryChange(entry.copy(actionsPath = text)) },
+        onCommit = { text -> onEntryChange(entry.copy(actionsPath = text)) },
         onChoose = choosePath?.let { pick ->
             { pick(ManifestPathKind.ACTIONS)?.let { path -> onEntryChange(entry.copy(actionsPath = path)) } }
         },
@@ -211,13 +218,13 @@ private fun RuleFilesSection(
     choosePathDisabledReason: String?,
     onEntryChange: (EditableManifestEntry) -> Unit,
 ) {
-    InspectorGroup(title = "Rule files", note = "in run order")
+    InspectorGroup(kind = InspectorKind.RULE, title = "Rule files", note = "in run order")
     OrderedListEditor(
         items = entry.rulePaths,
         // Nothing to offer: a rule file is a path, not a value from a known set. Its text is typed on
         // the row, or chosen with the button beside it.
         options = emptyList<OrderedListOption>(),
-        onMove = { from, to -> onEntryChange(entry.copy(rulePaths = entry.rulePaths.moved(from, to))) },
+        onMove = { from, to -> onEntryChange(entry.withRuleMoved(from = from, to = to)) },
         onRemove = { index ->
             onEntryChange(entry.copy(rulePaths = entry.rulePaths.filterIndexed { at, _ -> at != index }))
         },
@@ -273,7 +280,7 @@ private fun ScopeSection(
     fieldTypes: Map<String, String>?,
     onEntryChange: (EditableManifestEntry) -> Unit,
 ) {
-    InspectorGroup(title = "Scope", note = "optional")
+    InspectorGroup(kind = InspectorKind.RULE, title = "Scope", note = "optional")
 
     // The declared collections, plus an off-list value the entry already carries. That value is
     // deliberately offered as itself rather than swapped for something legal: it is in the file, the
@@ -288,8 +295,8 @@ private fun ScopeSection(
 
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
     ) {
         options.forEach { option ->
             val isNone = option == SCOPE_NONE
@@ -335,13 +342,3 @@ private fun List<String>.replacedAt(index: Int, value: String): List<String> {
     if (index !in indices) return this
     return toMutableList().also { copy -> copy[index] = value }
 }
-
-/** [this] with the item at [from] moved to [to]. Out-of-range indices leave the list alone. */
-private fun List<String>.moved(from: Int, to: Int): List<String> {
-    if (from !in indices || to !in indices || from == to) return this
-    val copy = toMutableList()
-    copy.add(index = to, element = copy.removeAt(index = from))
-    return copy
-}
-
-private val WIDE_FROM = 480.dp

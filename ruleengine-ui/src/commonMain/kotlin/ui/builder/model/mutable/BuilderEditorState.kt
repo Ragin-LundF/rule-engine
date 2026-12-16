@@ -15,6 +15,7 @@ import ui.builder.model.BuilderLockKind
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderRule
 import ui.builder.model.BuilderVariable
+import ui.builder.model.keyed.RemovedSource
 
 /** Converts a [MutableConditionNode] tree to an immutable [BuilderConditionNode] tree. */
 fun MutableConditionNode.toImmutable(): BuilderConditionNode {
@@ -69,6 +70,13 @@ class BuilderEditorState private constructor(
 
     /** Whether the NOT_EXISTS branch ends the run. The [stopOnThen] counterpart for that branch. */
     var stopOnNotExists by mutableStateOf(value = stopOnNotExists)
+
+    /**
+     * Keyed-sum sources removed in the Builder, newest last, for their Undo row. Kept on the state rather than
+     * the composable: the row leaves composition with every mode or rule switch. A re-parse that replaces the
+     * state (an edit in Code) drops them, which is right: their positions may no longer mean anything.
+     */
+    val removedSources: SnapshotStateList<RemovedSource> = mutableStateListOf()
 
     private var nextConditionId = conditionNodes.size + 1
 
@@ -136,6 +144,37 @@ class BuilderEditorState private constructor(
     }
 
     companion object {
+        /**
+         * [state] under [newId], with everything else — rows, branches, stops, lock, id counters — moved over.
+         *
+         * The rows move rather than copy: the renamed state replaces the old one, and a copy that went
+         * through the immutable model would lose whatever that model does not carry.
+         */
+        fun renamed(state: BuilderEditorState, newId: String): BuilderEditorState {
+            val renamed = BuilderEditorState(
+                ruleId = newId,
+                description = state.description,
+                conditionNodes = state.conditionNodes,
+                actions = state.actions,
+                variables = state.variables,
+                elseActions = state.elseActions,
+                elseVariables = state.elseVariables,
+                notExistsActions = state.notExistsActions,
+                notExistsVariables = state.notExistsVariables,
+                stopOnThen = state.stopOnThen,
+                stopOnElse = state.stopOnElse,
+                stopOnNotExists = state.stopOnNotExists,
+                isLocked = state.isLocked,
+                lockReason = state.lockReason,
+                lockKind = state.lockKind,
+            )
+            renamed.nextConditionId = state.nextConditionId
+            renamed.nextActionId = state.nextActionId
+            renamed.nextVariableId = state.nextVariableId
+            renamed.removedSources.addAll(state.removedSources)
+            return renamed
+        }
+
         fun fromBuilderRule(rule: BuilderRule): BuilderEditorState {
             return when (rule) {
                 is BuilderRule.Supported -> BuilderEditorState(
@@ -200,6 +239,7 @@ class BuilderEditorState private constructor(
                     id = action.id,
                     name = action.name,
                     arguments = action.arguments,
+                    argumentKinds = action.argumentKinds,
                     extraction = action.extraction,
                 )
             }.toMutableStateList()
@@ -219,22 +259,6 @@ class BuilderEditorState private constructor(
     }
 
     /**
-     * Removes the group with the given [id] and inserts its children at the
-     * group's original position. The first child inherits the group's joinToPrevious.
-     * Does nothing if no group with that id exists.
-     */
-    fun ungroup(id: String) {
-        val groupIndex = conditionNodes.indexOfFirst { it.id == id && it is MutableConditionNode.Group }
-        if (groupIndex < 0) return
-        val group = conditionNodes[groupIndex] as MutableConditionNode.Group
-        if (group.nodes.isNotEmpty()) {
-            group.nodes.first().joinToPrevious = group.joinToPrevious
-        }
-        conditionNodes.removeAt(groupIndex)
-        conditionNodes.addAll(index = groupIndex, elements = group.nodes.toList())
-    }
-
-    /**
      * Groups a set of condition nodes, identified by their IDs, into a single group node.
      * If the set contains fewer than two valid condition nodes, no action is taken.
      *
@@ -251,7 +275,7 @@ class BuilderEditorState private constructor(
         val nodesToWrap = indices.map { conditionNodes[it] }
         val groupJoin = nodesToWrap.first().joinToPrevious
         val group = MutableConditionNode.Group(
-            id = "grp-${nextConditionId++}",
+            id = "group-${nextConditionId++}",
             nodes = nodesToWrap,
             joinToPrevious = groupJoin,
         )
@@ -277,7 +301,7 @@ class BuilderEditorState private constructor(
         }
         val node = holder[index]
         val group = MutableConditionNode.Group(
-            id = "grp-${nextConditionId++}",
+            id = "group-${nextConditionId++}",
             nodes = listOf(node),
             joinToPrevious = node.joinToPrevious,
         )
@@ -534,7 +558,7 @@ class BuilderEditorState private constructor(
         val variable = MutableBuilderVariable(
             id = "var-${nextVariableId++}",
             name = defaultName,
-            expression = BuilderOperand.Literal(text = "", numeric = false),
+            expression = BuilderOperand.Literal(text = ""),
             kind = kind,
         )
         variablesOf(branch = branch).add(variable)

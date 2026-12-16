@@ -12,8 +12,9 @@ import ui.builder.board.ribbon.model.RibbonGroup
  * evaluates as absent, and the rule quietly does not fire.
  *
  * So the scope rule below is the load-bearing part: **only a rule earlier in the run publishes to a
- * later one.** That is the engine's own rule, and it is why a producer here is always the *last*
- * assignment before the reader rather than just any rule that sets the name.
+ * later one** — or the reading rule itself, when it sets the name before the read in the same branch.
+ * That is the engine's own rule, and it is why a producer here is always the *last* assignment before
+ * the reader rather than just any rule that sets the name.
  */
 object VariableFlow {
 
@@ -21,9 +22,10 @@ object VariableFlow {
      * Which cards take part in [variable]'s flow.
      *
      * [producers] holds every card that assigns it, and [readers] every card that reads it *and could
-     * actually see it* — a reader with no earlier producer is in [orphanReaders] instead. Splitting the
-     * two is the whole value: a highlight that lit up a reader and a producer that runs after it would
-     * draw an arrow backwards through the run and assert a connection that does not exist.
+     * actually see it* — a reader with neither an earlier producer nor its own earlier `set` is in
+     * [orphanReaders] instead. Splitting the two is the whole value: a highlight that lit up a reader and
+     * a producer that runs after it would draw an arrow backwards through the run and assert a
+     * connection that does not exist.
      */
     data class Flow(
         val variable: String,
@@ -43,11 +45,12 @@ object VariableFlow {
         val producers = cards.filter { card -> variable in card.sets }.map { card -> card.ordinal }
         val reading = cards.filter { card -> variable in card.reads }
 
-        // A reader sees the variable only if something assigned it strictly earlier in the run. A rule
-        // that both reads and sets the same name reads the *previous* value, so its own assignment does
-        // not count as its producer.
+        // A reader sees the variable if something assigned it strictly earlier in the run, or if the
+        // rule itself always sets it before reading it. A read in the condition, or before the rule's
+        // own `set`, still sees only the *previous* value, so there the own assignment does not count.
+        // An own `add` always counts: a missing list reads as empty (`VariableUsage.ownResolvedReadsOf`).
         val (visible, orphans) = reading.partition { card ->
-            producers.any { producer -> producer < card.ordinal }
+            variable in card.ownResolvedReads || producers.any { producer -> producer < card.ordinal }
         }
 
         return Flow(

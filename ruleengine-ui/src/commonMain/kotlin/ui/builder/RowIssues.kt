@@ -2,6 +2,8 @@ package ui.builder
 
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathStep
+import ui.builder.model.LiteralKind
+import ui.builder.model.join
 import ui.builder.model.mutable.MutableBuilderComparison
 import ui.builder.model.mutable.MutableBuilderCondition
 import ui.builder.model.mutable.MutableConditionNode
@@ -38,6 +40,8 @@ object RowIssues {
         return when {
             condition.field.isBlank() -> "pick a field"
             operator.isBlank() -> "pick an operator"
+            // Written back exactly as read, so it is as complete as the rule it came from.
+            condition.valueKind == LiteralKind.RAW -> null
 
             // `between` needs both bounds. One bound generates `amount between 10`, which the parser
             // reads as a missing token rather than as a bound the author has not typed yet.
@@ -83,6 +87,8 @@ object RowIssues {
         is BuilderOperand.Aggregate -> aggregateIssue(aggregate = operand, side = side)
         is BuilderOperand.Call -> callIssue(call = operand, side = side)
         is BuilderOperand.Calc -> calcIssue(calc = operand, side = side)
+        // Written back exactly as read, so it is as complete as the rule it came from.
+        is BuilderOperand.Raw -> null
     }
 
     private fun aggregateIssue(aggregate: BuilderOperand.Aggregate, side: String): String? = when {
@@ -106,6 +112,7 @@ object RowIssues {
 
     /** A path with no segments, or with a segment left unnamed, cannot be written to text. */
     private fun isIncomplete(path: List<BuilderPathStep>): Boolean {
-        return path.isEmpty() || path.any { step -> step.name.isBlank() }
+        // A join's step is nameless by design: it reads the joined rows.
+        return path.isEmpty() || path.any { step -> step.name.isBlank() && step.join == null }
     }
 }

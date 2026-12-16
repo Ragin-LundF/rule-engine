@@ -30,10 +30,26 @@ sealed interface BuilderRule {
         val notExistsVariables: List<BuilderVariable> = emptyList(),
         /** True when the NOT_EXISTS branch ends the run. */
         val stopOnNotExists: Boolean = false,
+        /** Variables the parsed rule reads, without `$`, as core's `VariableUsage` reports them. */
+        val reads: List<String> = emptyList(),
+        /** Variables the parsed rule sets or adds to, without `$`, as core's `VariableUsage` reports them. */
+        val writes: List<String> = emptyList(),
+        /** The [reads] this rule resolves itself, as core's `VariableUsage.ownResolvedReadsOf` reports them. */
+        val ownResolvedReads: List<String> = emptyList(),
     ) : BuilderRule
 
-    /** Rule that contains syntax the Builder cannot safely render. */
-    data class Unsupported(val id: String, val reason: String) : BuilderRule
+    /**
+     * Rule that contains syntax the Builder cannot safely render.
+     *
+     * It still runs, so it still carries the variables it reads and writes for the board's flow.
+     */
+    data class Unsupported(
+        val id: String,
+        val reason: String,
+        val reads: List<String>,
+        val writes: List<String>,
+        val ownResolvedReads: List<String>,
+    ) : BuilderRule
 
     /** No rule is currently selected. */
     data object None : BuilderRule

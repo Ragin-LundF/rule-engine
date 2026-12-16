@@ -7,11 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- **The Schema canvas folds a structure's members.** The `PATH MEMBERS` caption of an object or collection with
+  members is a fold button (mouse and keyboard; its name says expanded or collapsed). A fold lasts for the
+  session across selections and areas, and selecting a member of a folded structure unfolds it.
+
 ### Changed
 - **A release is uploaded to Maven Central as one deployment.** JReleaser now runs only in the root
   project: `ruleengine-model`, `ruleengine-core` and `ruleengine-ui` are staged into the root
   `build/staging-deploy` and sent in a single upload, instead of one deployment per module. The release
   workflow is unchanged (`publish`, then `jreleaserDeploy`).
+
+### Fixed
+- **A field read only through its alias counts as read.** `FieldUsage.fieldsOf(rule, schema, scope)` resolves
+  names as the compiler does (aliases, flat dotted fields, filter names against the collection's members and
+  then the document) and reports a scoped entry's member reads under their collection. The editor no longer
+  lets such a field be deleted, and its usage counts and the field flow diagram include those rules. While a rule file does not parse, deleting an action is refused
+  like deleting a field ("Fix the rule text first").
+- **The visual rule editor never changes or hides what the DSL says.**
+  - No rule is locked any more. Parts the Builder cannot edit visually yet (`joinByKey`, a nested list
+    inside a filter, nested lists, list action arguments) are shown as their exact DSL text with a "Code only"
+    tag and written back unchanged; the rest of the rule stays editable. A code-only value is edited as code
+    in Visual, and so are lists a plain row cannot hold and list action arguments: the text is read back in
+    its place on Enter or Apply, and text that does not read as one value is refused with the reason while
+    the rule keeps the old text.
+  - A rule the Builder still cannot map is shown read-only in Visual with the reason, an "Open Code" button
+    and its whole block as written.
+  - Quoted values keep their quotes (`code == "100"`, `["100", "true", "$x"]`, `"$abc"`), also in action
+    arguments and `set`/`add` values. A value typed into the Builder is quoted by the schema type of its field.
+  - `ignoreCase` inside a filter is kept; its toggle is offered only for `==` and `!=`.
+  - A filter with `and`, `or` and `not` (`[a == 1 and (b == 2 or not c == 3)]`) is edited part by part: each
+    part opens its own filter editor, and its join, NOT and brackets are changed as in the rule's conditions,
+    with the meaning stated the way the engine reads it (`and` before `or`). "+ and" / "+ or" add a part,
+    × removes one (down to one part the filter is a simple filter again), and a switched join is grouped at
+    once as the engine reads it.
+  - `not not` on a condition row or in a filter keeps both negations (shown as `not (not …)`).
+  - Comments inside a rule block move above the block instead of being deleted on a visual edit.
+  - Renaming a rule keeps its description, branches, `set`/`add` and `stop`, and changes only the rule's own
+    header (not mentions in comments). A visual edit can no longer append a duplicate copy of a rule.
+  - The board, its warnings and the manifest variable flow show every variable a rule reads or sets, including
+    reads in filters, action arguments and `set`/`add` values, and for rules shown read-only.
+  - A rule that reads a variable it set itself in an earlier `set` of the same branch no longer gets a false ⚠
+    on the board, the navigator or the manifest flow. A read in the condition, before the rule's own `set`, or
+    in a branch that does not set it still warns.
+  - A rule that guards its own `add` (`not $topics contains "x"` … `add "x" to topics`) no longer gets a
+    false ⚠ or a "resolves to null on every run" message, as in the support-triage sample: a missing list
+    reads as empty, so the guard holds. `set load = $load + 1` without an earlier producer still warns.
+- **Rendered conditions read back as the same condition.** The catalog's technical condition, trace
+  labels and diagram texts now keep the parentheses of nested `and`/`or` and `not (…)`, write
+  `ignoreCase`, and quote date bounds of `between`. Before, `(a or b) and c` was shown as `a or b and c`.
 
 ## 1.15.0
 

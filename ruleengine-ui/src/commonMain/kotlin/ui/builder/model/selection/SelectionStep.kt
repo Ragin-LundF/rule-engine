@@ -54,4 +54,10 @@ sealed interface SelectionStep {
      * `orders.items[price > 0].price`.
      */
     data class Filter(val index: Int) : SelectionStep
+
+    /**
+     * The [index]-th part of a filter with `and`/`or`/`not` — a comparison, or a group whose parts the next
+     * [Part] step indexes. Follows a [Filter] or another [Part].
+     */
+    data class Part(val index: Int) : SelectionStep
 }

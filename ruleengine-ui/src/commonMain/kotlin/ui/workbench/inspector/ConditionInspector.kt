@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ui.TextSecondary
+import ui.builder.OperandText
 import ui.builder.OperatorOptions
 import ui.builder.model.BuilderConditionNode
 import ui.components.SectionTitle
@@ -46,13 +47,7 @@ fun ConditionInspector(
         )
         InspectorRow(
             label = "Current value",
-            value = when {
-                OperatorOptions.isBetween(condition.operator) ->
-                    "${condition.value} .. ${condition.valueTo}"
-                OperatorOptions.isList(condition.operator) ->
-                    condition.listItems.joinToString(", ")
-                else -> condition.value
-            },
+            value = OperandText.conditionValueToDsl(condition = condition),
         )
 
         Divider()

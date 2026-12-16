@@ -9,11 +9,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import ui.actions.KnownActionArgTypes
 import ui.actions.model.EditableAction
 import ui.components.input.OrderedListEditor
 import ui.components.input.model.OrderedListOption
+import ui.theme.dimens.ControlDimens
 import ui.util.Plurals
 
 /**
@@ -41,22 +41,29 @@ fun ActionInspector(
     modifier: Modifier = Modifier,
     usages: Int? = null,
     editable: Boolean = true,
+    /** Ids of the rules emitting this action, entry-wide, for "Show usages". */
+    emitters: List<String> = emptyList(),
+    /** Removes the action after the same guard as the canvas row; null hides the button. */
+    onRemove: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier = modifier) {
-        val wide = maxWidth >= WIDE_FROM
+        val wide = maxWidth >= ControlDimens.INSPECTOR_WIDE_MIN_WIDTH
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(state = rememberScrollState())
-                .padding(horizontal = if (wide) 18.dp else 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+                .padding(horizontal = ControlDimens.PAD, vertical = ControlDimens.COL_GAP),
+            verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
         ) {
             InspectorHeading(title = signatureOf(action = action), kind = "Action")
             ActionIdentity(action = action, editable = editable, wide = wide, onActionChange = onActionChange)
             ActionArguments(action = action, editable = editable, onActionChange = onActionChange)
             ActionSpelling(action = action)
-            ActionUsage(usages = usages)
+            ActionUsage(usages = usages, emitters = emitters)
+            if (editable && onRemove != null) {
+                InspectorRemoveButton(label = "Remove action", onClick = onRemove)
+            }
         }
     }
 }
@@ -69,7 +76,7 @@ private fun ActionIdentity(
     wide: Boolean,
     onActionChange: (EditableAction) -> Unit,
 ) {
-    InspectorGroup(title = "Identity")
+    InspectorGroup(kind = InspectorKind.ACTION, title = "Identity")
     InspectorTextField(
         label = "name",
         value = action.name,
@@ -104,7 +111,11 @@ private fun ActionArguments(
     editable: Boolean,
     onActionChange: (EditableAction) -> Unit,
 ) {
-    InspectorGroup(title = "Arguments", note = if (action.argTypes.isEmpty()) "none" else "positional")
+    InspectorGroup(
+        kind = InspectorKind.ACTION,
+        title = "Arguments",
+        note = if (action.argTypes.isEmpty()) "none" else "positional",
+    )
     OrderedListEditor(
         items = action.argTypes,
         options = KnownActionArgTypes.map { type ->
@@ -130,7 +141,7 @@ private fun ActionArguments(
 @Suppress("FunctionNaming")
 @Composable
 private fun ActionSpelling(action: EditableAction) {
-    InspectorGroup(title = "How a rule writes it")
+    InspectorGroup(kind = InspectorKind.ACTION, title = "How a rule writes it")
     InspectorEcho(text = "then " + spellCall(action = action))
     if (action.argTypes.size > 1) {
         InspectorNote(
@@ -143,12 +154,17 @@ private fun ActionSpelling(action: EditableAction) {
 
 @Suppress("FunctionNaming")
 @Composable
-private fun ActionUsage(usages: Int?) {
+private fun ActionUsage(usages: Int?, emitters: List<String>) {
     val count = usages ?: return
-    InspectorGroup(title = "Emitted by", note = "$count rule${Plurals.suffix(count = count)}")
+    InspectorGroup(
+        kind = InspectorKind.ACTION,
+        title = "Emitted by",
+        note = "$count rule${Plurals.suffix(count = count)}",
+    )
     if (count == 0) {
         InspectorNote(text = "No loaded rule emits this action.", warning = true)
     }
+    InspectorUsageList(readers = emitters)
 }
 
 /** The call as a reader recognises it: `audit(string, integer)`. */
@@ -187,5 +203,3 @@ private fun List<String>.moved(from: Int, to: Int): List<String> {
     copy.add(index = to, element = copy.removeAt(index = from))
     return copy
 }
-
-private val WIDE_FROM = 480.dp

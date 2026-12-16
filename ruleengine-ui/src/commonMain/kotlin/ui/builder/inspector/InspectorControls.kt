@@ -8,13 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,12 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import ui.AccentOrange
-import ui.BgElevated
-import ui.BgHover
+import ui.BgSurface
 import ui.BorderColor
 import ui.PrimaryBlue
 import ui.PrimaryGlow
@@ -37,7 +35,15 @@ import ui.TextSecondary
 import ui.builder.OperandRules
 import ui.builder.OperandText
 import ui.builder.model.BuilderOperand
+import ui.components.Cap
 import ui.components.SectionDivider
+import ui.components.ToggleButton
+import ui.components.WithTooltip
+import ui.components.input.FieldLabel
+import ui.components.style.focusRing
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
 
 /**
  * The small controls the builder inspector is built from.
@@ -47,32 +53,60 @@ import ui.components.SectionDivider
  * and one definition each is what keeps those four reading as one panel rather than four.
  */
 
-/** A labelled block. The label is the quiet part; the control below it is what the eye should reach. */
+/**
+ * C-03: a `small` label above its control, `LABEL_GAP` apart; an optional hint follows the label on its line.
+ *
+ * A hint wraps to at most [HINT_MAX_LINES] lines; longer, it ends in "…" and shows in full on hover.
+ * [labelLines] is how many lines the label line always takes: fields side by side pass the same number, so a
+ * wrapping hint never pushes its control below its neighbours'.
+ */
 @Suppress("FunctionNaming")
 @Composable
 internal fun InspectorField(
     label: String,
     hint: String? = null,
+    modifier: Modifier = Modifier.fillMaxWidth().padding(bottom = ControlDimens.BLOCK_GAP),
+    labelLines: Int = 1,
     content: @Composable () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
-                color = TextSecondary,
-            )
-            if (hint != null) {
-                Spacer(modifier = Modifier.width(width = 6.dp))
-                Text(text = hint, style = MaterialTheme.typography.caption, color = TextSecondary)
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(space = ControlDimens.LABEL_GAP)) {
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+        ) {
+            FieldLabel(text = label)
+            if (hint != null || labelLines > 1) {
+                FieldHint(text = hint.orEmpty(), lines = labelLines)
             }
         }
-        Spacer(modifier = Modifier.height(height = 6.dp))
         content()
     }
 }
 
-/** A section rule with a title, used to separate the parts of one target's editor. */
+/** A field's hint: [lines] lines reserved, up to [HINT_MAX_LINES]; cut short, it ends in "…" and shows on hover. */
+@Suppress("FunctionNaming")
+@Composable
+private fun FieldHint(text: String, lines: Int) {
+    var cut by remember(text, lines) { mutableStateOf(value = false) }
+    val hint: @Composable () -> Unit = {
+        Text(
+            text = text,
+            style = WorkbenchType.small,
+            color = TextSecondary,
+            minLines = lines,
+            maxLines = maxOf(lines, HINT_MAX_LINES),
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layout -> cut = layout.hasVisualOverflow },
+        )
+    }
+    if (cut) {
+        WithTooltip(text = text, modifier = Modifier, content = hint)
+    } else {
+        hint()
+    }
+}
+
+/** A section of one target's editor: a divider, then a `cap` title and an optional hint. */
 @Suppress("FunctionNaming")
 @Composable
 internal fun InspectorSection(
@@ -91,14 +125,10 @@ internal fun InspectorSection(
     if (divider) {
         SectionDivider()
     }
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-            color = PrimaryBlue,
-        )
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = ControlDimens.ROW_GAP)) {
+        Cap(text = title)
         if (hint != null) {
-            Text(text = hint, style = MaterialTheme.typography.caption, color = TextSecondary)
+            Text(text = hint, style = WorkbenchType.small, color = TextSecondary)
         }
     }
 }
@@ -109,9 +139,9 @@ internal fun InspectorSection(
 internal fun InspectorNote(text: String, warning: Boolean = false) {
     Text(
         text = text,
-        style = MaterialTheme.typography.caption,
+        style = WorkbenchType.small,
         color = if (warning) AccentOrange else TextSecondary,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = ControlDimens.ROW_GAP),
     )
 }
 
@@ -119,17 +149,18 @@ internal fun InspectorNote(text: String, warning: Boolean = false) {
 @Suppress("FunctionNaming")
 @Composable
 internal fun DslEcho(text: String) {
+    val shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS)
     Text(
         text = text,
-        style = MaterialTheme.typography.body2,
+        style = WorkbenchType.codeSmall,
         color = TextSecondary,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .clip(shape = RoundedCornerShape(size = 6.dp))
-            .background(color = BgElevated)
-            .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 6.dp))
-            .padding(all = 8.dp),
+            .padding(bottom = ControlDimens.BLOCK_GAP)
+            .clip(shape = shape)
+            .background(color = BgSurface)
+            .border(width = ControlDimens.BORDER, color = BorderColor, shape = shape)
+            .padding(horizontal = ControlDimens.CONTROL_PADDING_H, vertical = ControlDimens.CONTROL_PADDING_V),
     )
 }
 
@@ -148,34 +179,37 @@ internal fun InspectorOptions(
     onSelect: (String) -> Unit,
     hints: Map<String, String> = emptyMap(),
 ) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space = 2.dp)) {
+    val shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+    ) {
         options.forEach { option ->
             val isSelected = option == selected
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shape = RoundedCornerShape(size = 6.dp))
-                    .background(color = if (isSelected) PrimaryGlow else BgElevated)
+                    .clip(shape = shape)
+                    .background(color = if (isSelected) PrimaryGlow else BgSurface)
+                    .focusRing(shape = shape)
                     .border(
-                        width = 1.dp,
+                        width = ControlDimens.BORDER,
                         color = if (isSelected) PrimaryBlue else BorderColor,
-                        shape = RoundedCornerShape(size = 6.dp),
+                        shape = shape,
                     )
-                    .clickable { onSelect(option) }
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(option) })
+                    .padding(horizontal = ControlDimens.CONTROL_PADDING_H, vertical = ControlDimens.CONTROL_PADDING_V),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
             ) {
                 Text(
                     text = option,
-                    style = MaterialTheme.typography.body2.copy(
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
+                    style = if (isSelected) WorkbenchType.button else WorkbenchType.input,
                     color = if (isSelected) PrimaryBlue else TextPrimary,
                     modifier = Modifier.weight(weight = 1f),
                 )
                 hints[option]?.let { hint ->
-                    Text(text = hint, style = MaterialTheme.typography.caption, color = TextSecondary)
+                    Text(text = hint, style = WorkbenchType.small, color = TextSecondary)
                 }
             }
         }
@@ -198,40 +232,18 @@ internal fun InspectorToggle(
     enabled: Boolean = true,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .clip(shape = RoundedCornerShape(size = 6.dp))
-            .then(
-                if (enabled) {
-                    Modifier.clickable { onCheckedChange(!checked) }
-                } else {
-                    Modifier
-                }
-            )
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = ControlDimens.ROW_GAP),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
     ) {
-        val alpha = if (enabled) 1f else 0.45f
-        Text(
-            text = if (checked) "◉" else "○",
-            style = MaterialTheme.typography.body1,
-            color = (if (checked) PrimaryBlue else TextSecondary).copy(alpha = alpha),
-        )
-        Column(modifier = Modifier.weight(weight = 1f)) {
+        ToggleButton(label = label, checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        if (hint != null) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.body2,
-                color = TextPrimary.copy(alpha = alpha),
+                text = hint,
+                style = WorkbenchType.small,
+                color = TextSecondary,
+                modifier = Modifier.weight(weight = 1f),
             )
-            if (hint != null) {
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.caption,
-                    color = TextSecondary.copy(alpha = alpha),
-                )
-            }
         }
     }
 }
@@ -248,40 +260,34 @@ internal fun OperandCard(
     operand: BuilderOperand,
     onDrill: () -> Unit,
     label: String? = null,
+    modifier: Modifier = Modifier.fillMaxWidth().padding(bottom = ControlDimens.ROW_GAP),
 ) {
     val kind = OperandRules.kindOf(operand = operand)
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    val shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS)
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(space = ControlDimens.LABEL_GAP)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(shape = RoundedCornerShape(size = 6.dp))
-                .background(color = BgElevated)
-                .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 6.dp))
-                .clickable(onClick = onDrill)
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .clip(shape = shape)
+                .background(color = BgSurface)
+                .focusRing(shape = shape)
+                .border(width = ControlDimens.BORDER, color = BorderColor, shape = shape)
+                .clickable(role = Role.Button, onClick = onDrill)
+                .padding(horizontal = ControlDimens.CONTROL_PADDING_H, vertical = ControlDimens.CONTROL_PADDING_V),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
         ) {
-            Text(
-                text = kind.badge,
-                style = MaterialTheme.typography.body2.copy(fontWeight = FontWeight.Bold),
-                color = PrimaryBlue,
-            )
+            Text(text = kind.badge, style = WorkbenchType.token, color = PrimaryBlue)
             Text(
                 text = OperandText.toDsl(operand = operand).ifBlank { "…" },
-                style = MaterialTheme.typography.body2,
+                style = WorkbenchType.mono,
                 color = TextPrimary,
                 modifier = Modifier.weight(weight = 1f),
             )
-            Text(text = "edit ›", style = MaterialTheme.typography.caption, color = TextSecondary)
+            Text(text = "edit ›", style = WorkbenchType.small, color = TextSecondary)
         }
         if (label != null) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.caption,
-                color = TextSecondary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            Text(text = label, style = WorkbenchType.small, color = TextSecondary)
         }
     }
 }
@@ -302,15 +308,22 @@ internal fun OperandKindPicker(
     onSelect: (OperandRules.OperandKind) -> Unit,
     disabledReason: String? = null,
 ) {
+    // Code-only text is read-only: a side holding it cannot be switched, and no side can switch to it.
+    if (current == OperandRules.OperandKind.CODE) {
+        return
+    }
     // The reason answers a click on a blocked kind. Shown up front, it read as an error on a row that is
     // perfectly valid — `purpose contains "rent"` carried a warning before anyone touched it.
     var explained by remember(disabledReason) { mutableStateOf(value = false) }
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.LABEL_GAP),
+    ) {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+            verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
         ) {
-            OperandRules.OperandKind.entries.forEach { kind ->
+            OperandRules.OperandKind.entries.filter { kind -> kind != OperandRules.OperandKind.CODE }.forEach { kind ->
                 val computed = kind == OperandRules.OperandKind.AGGREGATE ||
                     kind == OperandRules.OperandKind.CALCULATION ||
                     kind == OperandRules.OperandKind.FUNCTION
@@ -330,7 +343,6 @@ internal fun OperandKindPicker(
             }
         }
         if (disabledReason != null && explained) {
-            Spacer(modifier = Modifier.height(height = 6.dp))
             InspectorNote(text = disabledReason, warning = true)
         }
     }
@@ -344,33 +356,23 @@ private fun KindChip(
     blocked: Boolean,
     onClick: () -> Unit,
 ) {
-    val alpha = if (blocked) 0.45f else 1f
+    val shape = RoundedCornerShape(size = ControlDimens.TAG_RADIUS)
+    val color = if (selected) PrimaryBlue else TextPrimary
     Row(
         modifier = Modifier
-            .clip(shape = RoundedCornerShape(percent = 50))
-            .background(color = if (selected) PrimaryGlow else BgElevated)
-            .border(
-                width = 1.dp,
-                color = if (selected) PrimaryBlue else BorderColor,
-                shape = RoundedCornerShape(percent = 50),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .alpha(alpha = if (blocked) ControlDimens.DISABLED_ALPHA else 1f)
+            .clip(shape = shape)
+            .background(color = if (selected) PrimaryGlow else BgSurface)
+            .focusRing(shape = shape)
+            .border(width = ControlDimens.BORDER, color = if (selected) PrimaryBlue else BorderColor, shape = shape)
+            // Still clickable when blocked: the click is what shows the reason.
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = ControlDimens.TAG_PADDING_H, vertical = ControlDimens.TAG_PADDING_V),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
     ) {
-        Text(
-            text = kind.badge,
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-            color = (if (selected) PrimaryBlue else TextSecondary).copy(alpha = alpha),
-        )
-        Text(
-            text = kind.label,
-            style = MaterialTheme.typography.caption.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            ),
-            color = (if (selected) PrimaryBlue else TextPrimary).copy(alpha = alpha),
-        )
+        Text(text = kind.badge, style = WorkbenchType.tag, color = if (selected) PrimaryBlue else TextSecondary)
+        Text(text = kind.label, style = WorkbenchType.tag, color = color)
     }
 }
 
@@ -379,8 +381,8 @@ private fun KindChip(
 @Composable
 internal fun InspectorActions(content: @Composable () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = ControlDimens.TAG_GAP),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         content()
@@ -396,17 +398,25 @@ internal fun InspectorLine(
     onClick: () -> Unit,
     indent: Int = 0,
 ) {
+    val shape = RoundedCornerShape(size = ControlDimens.TAG_RADIUS)
     Text(
         text = text,
-        style = MaterialTheme.typography.caption.copy(
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        ),
+        style = if (selected) WorkbenchType.small.merge(other = WorkbenchType.strong) else WorkbenchType.small,
         color = if (selected) PrimaryBlue else TextSecondary,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 4.dp))
-            .background(color = if (selected) PrimaryGlow else BgHover.copy(alpha = 0f))
-            .clickable(onClick = onClick)
-            .padding(start = (indent * 10).dp, top = 3.dp, bottom = 3.dp, end = 4.dp),
+            .clip(shape = shape)
+            .background(color = if (selected) PrimaryGlow else Color.Transparent)
+            .focusRing(shape = shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(
+                start = CanvasDimens.GROUP_MARGIN_START * indent + ControlDimens.TAG_GAP,
+                top = ControlDimens.TAG_PADDING_V,
+                bottom = ControlDimens.TAG_PADDING_V,
+                end = ControlDimens.TAG_GAP,
+            ),
     )
 }
+
+/** A hint longer than this many lines ends in "…" (C-03 hints are one short phrase). */
+private const val HINT_MAX_LINES: Int = 2

@@ -25,6 +25,9 @@ import ui.schema.IssueLevel
 import ui.schema.SchemaIssue
 import ui.schema.SchemaIssues
 import ui.schema.hasValidationIssues
+import ui.schema.model.EditableField
+import ui.schema.model.FieldReadersModel
+import ui.schema.model.withNewField
 import ui.workbench.SchemaAreaScreen
 import ui.workbench.model.mode.SchemaMode
 import ui.workbench.model.mode.displayName
@@ -52,13 +55,15 @@ fun SchemaAreaContent(
     dock: DockController,
     /** The field the Inspector is on, whose lines the dock highlights and whose row is marked. */
     selectedFieldId: String? = null,
-    /** How many loaded rules read each field, by dotted path. */
-    readBy: Map<String, Int> = emptyMap(),
+    /** The loaded rules that read each field, by dotted path. */
+    readBy: FieldReadersModel = FieldReadersModel(),
     /** Where a refused gesture explains itself. */
     onMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     /** Shows one field in the right-hand Inspector; null hides the per-row button. */
     onInspectField: ((path: String) -> Unit)? = null,
+    /** A check's subject chosen in the dock: a jump, unlike a row click. */
+    onSelectCheck: ((path: String) -> Unit)?,
 ) {
     val yaml = state.schemaText.value
     YamlAreaWithDock(
@@ -68,8 +73,8 @@ fun SchemaAreaContent(
         yaml = yaml,
         editorType = YamlEditorType.FIELD_SCHEMA,
         highlight = selectedFieldId?.let { path -> schemaFieldRange(yaml = yaml, dottedPath = path) },
-        issues = SchemaIssues.of(state = state.schemaEditor.state) + unreadFieldNotes(readBy = readBy),
-        onSelectIssue = onInspectField,
+        issues = SchemaIssues.of(state = state.schemaEditor.state) + unreadFieldNotes(readBy = readBy.byPath),
+        onSelectIssue = onSelectCheck,
         usagesContent = fieldFlow(state = state, rules = expandedDiagramRules),
         // The panel only publishes YAML it could parse, so a blank or duplicate path freezes this text
         // at the last good version. Saying so beats showing text that contradicts the Checks tab.
@@ -115,19 +120,26 @@ private fun SchemaAreaBody(
     onSelectMode: (SchemaMode) -> Unit,
     onInspectField: ((path: String) -> Unit)?,
     selectedFieldId: String?,
-    readBy: Map<String, Int>,
+    readBy: FieldReadersModel,
     onMessage: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         SchemaAreaHeader(
-            state = state,
             workspace = workspace,
             mode = mode,
             onSelectMode = onSelectMode,
+            onAddField = {
+                val added = state.schemaEditor.state.withNewField(template = EditableField())
+                state.schemaEditor.state = added
+                onInspectField?.invoke(added.fields.last().path)
+            },
+            addFieldRefusal = addRefusal(mode = mode, isReadOnly = state.schemaEditor.state.isReadOnly),
         )
         SchemaAreaScreen(
             sync = state.schemaEditor,
             mode = mode,
+            fold = state.schemaFold.value,
+            onFoldChange = { fold -> state.schemaFold.value = fold },
             modifier = Modifier.fillMaxSize(),
             onInspectField = onInspectField,
             selectedFieldPath = selectedFieldId,
@@ -159,20 +171,22 @@ private fun SchemaAreaBody(
 
 /** The area's own export, next to the file it exports — the project's copy is in the Save menu. */
 private const val ACTION_EXPORT = "export"
+private const val ACTION_ADD_FIELD = "add-field"
 
 /** The area header: what this is, which file it edits, which tab is open, and what can be done to it. */
 @Suppress("FunctionNaming")
 @Composable
 private fun SchemaAreaHeader(
-    state: RuleEditorState,
     workspace: ProjectWorkspace,
     mode: SchemaMode,
     onSelectMode: (SchemaMode) -> Unit,
+    onAddField: () -> Unit,
+    /** Why "+ Field" cannot be pressed right now, or null when it can. */
+    addFieldRefusal: String?,
 ) {
     val session = workspace.session.value
     AreaHeader(
         title = "Schema",
-        meta = "${state.schemaEditor.state.fields.size} fields",
         binding = linkedFileBinding(
             linkedPath = session?.schemaLink,
             isMissing = session?.missing(kind = ProjectFileKind.SCHEMA) != null,
@@ -199,11 +213,35 @@ private fun SchemaAreaHeader(
                 label = "Save Schema As…",
                 emphasis = ActionEmphasis.OVERFLOW,
             ),
-    ),
+            HeaderAction(
+                id = ACTION_ADD_FIELD,
+                label = "+ Field",
+                emphasis = ActionEmphasis.PRIMARY,
+                enabled = addFieldRefusal == null,
+                tooltip = addFieldRefusal,
+            ),
+        ),
         onAction = { id ->
-            if (id == ACTION_EXPORT) workspace.exportShared(kind = ProjectFileKind.SCHEMA)
+            when (id) {
+                ACTION_EXPORT -> workspace.exportShared(kind = ProjectFileKind.SCHEMA)
+                ACTION_ADD_FIELD -> onAddField()
+            }
         },
     )
+}
+
+/**
+ * Why "+ Field" is off, or null when it is on.
+ *
+ * Adding edits the model, and only the Visual tab hands the model back to the text: in Code the text is the
+ * source, so a field added there would be overwritten by the next keystroke's re-parse.
+ */
+private fun addRefusal(mode: SchemaMode, isReadOnly: Boolean): String? {
+    return when {
+        mode != SchemaMode.VISUAL -> "Switch to Visual to add a field"
+        isReadOnly -> "Read-only schema: add fields in Code"
+        else -> null
+    }
 }
 
 /**
@@ -212,8 +250,8 @@ private fun SchemaAreaHeader(
  * Kept apart from [SchemaIssues] because it is the one verdict the model cannot reach on its own: how
  * many rules read a field is a property of the *rules*, and the schema editor has never seen them.
  */
-private fun unreadFieldNotes(readBy: Map<String, Int>): List<SchemaIssue> {
-    return readBy.filterValues { count -> count == 0 }
+private fun unreadFieldNotes(readBy: Map<String, List<String>>): List<SchemaIssue> {
+    return readBy.filterValues { readers -> readers.isEmpty() }
         .keys
         .sorted()
         .map { path ->

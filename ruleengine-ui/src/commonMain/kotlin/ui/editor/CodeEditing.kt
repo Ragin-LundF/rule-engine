@@ -136,4 +136,12 @@ object CodeEditing {
             cursor = wordStart + insertText.length,
         )
     }
+
+    /** Where every case-insensitive match of [query] in [text] starts, in order; empty for an empty [query]. */
+    fun matchStarts(text: String, query: String): List<Int> {
+        if (query.isEmpty()) return emptyList()
+        return generateSequence(seed = text.indexOf(string = query, ignoreCase = true)) { previous ->
+            text.indexOf(string = query, startIndex = previous + 1, ignoreCase = true)
+        }.takeWhile { index -> index >= 0 }.toList()
+    }
 }

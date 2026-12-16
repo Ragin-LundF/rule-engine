@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import ruleengine.evaluator.compiled.DslFunctions
 import ui.builder.OperandRules
 import ui.builder.OperandText
@@ -17,9 +16,13 @@ import ui.builder.components.dropdown.DropdownSelector
 import ui.builder.components.row.PlainTextField
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderTerm
+import ui.builder.model.LiteralKind
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.selection.SelectionStep
+import ui.builder.model.writtenKind
 import ui.components.TinyButton
+import ui.components.icons.WorkbenchIcons
+import ui.theme.dimens.ControlDimens
 import ui.util.replaceAt
 
 /**
@@ -49,6 +52,11 @@ internal fun OperandEditor(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        if (operand is BuilderOperand.Raw) {
+            // Its text is the editor itself, and it has no kind to switch to.
+            CodeOnlyEditor(raw = operand, onChanged = { value -> replace(value) })
+            return@Column
+        }
         DslEcho(text = OperandText.toDsl(operand = operand))
 
         InspectorField(label = "This operand is") {
@@ -98,6 +106,8 @@ internal fun OperandEditor(
                 onChanged = { value -> replace(value) },
                 onDrill = onDrill,
             )
+
+            is BuilderOperand.Raw -> Unit
         }
     }
 }
@@ -115,20 +125,21 @@ private fun LiteralEditor(
             placeholder = "value",
             onValueChange = { text ->
                 onChanged(
-                    BuilderOperand.Literal(
-                        text = text,
-                        numeric = text.trim().toDoubleOrNull() != null,
-                    ),
+                    // Typed, so no kind: the write that stores it sets the type it is written by.
+                    BuilderOperand.Literal(text = text, valueType = literal.valueType),
                 )
             },
             modifier = Modifier.fillMaxWidth(),
         )
     }
     InspectorNote(
-        text = if (literal.numeric) {
-            "Reads as a number, so it is written unquoted."
-        } else {
-            "Written quoted. A value that reads as a number is written unquoted instead."
+        text = when (literal.writtenKind) {
+            LiteralKind.NUMBER -> "Reads as a number, so it is written unquoted."
+            LiteralKind.TEXT -> "Text, so it is written quoted, even where it reads as a number."
+            LiteralKind.BOOLEAN -> "Read as true or false, so it is written unquoted."
+            LiteralKind.VARIABLE -> "Read as a variable, so it is written unquoted."
+            LiteralKind.RAW -> "Kept as written in the code."
+            null -> "Written quoted. A value that reads as a number is written unquoted instead."
         },
     )
 }
@@ -141,11 +152,11 @@ private fun ListEditor(
     onChanged: (BuilderOperand) -> Unit,
 ) {
     InspectorField(label = "Values", hint = "${list.items.size} items") {
-        Column(verticalArrangement = Arrangement.spacedBy(space = 4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP)) {
             list.items.forEachIndexed { index, item ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
                 ) {
                     PlainTextField(
                         value = item,
@@ -156,7 +167,9 @@ private fun ListEditor(
                         modifier = Modifier.weight(weight = 1f),
                     )
                     TinyButton(
-                        text = "×",
+                        text = "Remove value ${index + 1}",
+                        icon = WorkbenchIcons.Close,
+                        muted = true,
                         onClick = {
                             onChanged(list.copy(items = list.items.filterIndexed { i, _ -> i != index }))
                         },
@@ -241,7 +254,7 @@ private fun CalculationFields(
                     calc.copy(
                         terms = calc.terms + BuilderTerm(
                             operator = OperatorOptions.ARITHMETIC_OPERATORS.first(),
-                            operand = BuilderOperand.Literal(text = "1", numeric = true),
+                            operand = BuilderOperand.Literal(text = "1", kind = LiteralKind.NUMBER),
                         ),
                     ),
                 )
@@ -274,10 +287,10 @@ private fun CalcTermRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
     ) {
         if (index == 0) {
-            Row(modifier = Modifier.width(width = 64.dp)) {}
+            Row(modifier = Modifier.width(width = ControlDimens.TERM_OPERATOR_WIDTH)) {}
         } else {
             DropdownSelector(
                 selected = term.operator,
@@ -292,7 +305,7 @@ private fun CalcTermRow(
                         ),
                     )
                 },
-                modifier = Modifier.width(width = 64.dp),
+                modifier = Modifier.width(width = ControlDimens.TERM_OPERATOR_WIDTH),
             )
         }
         Column(modifier = Modifier.weight(weight = 1f)) {
@@ -304,7 +317,9 @@ private fun CalcTermRow(
         // A calculation needs two terms to mean anything.
         if (calc.terms.size > 2) {
             TinyButton(
-                text = "×",
+                text = "Remove term ${index + 1}",
+                icon = WorkbenchIcons.Close,
+                muted = true,
                 onClick = {
                     onChanged(calc.copy(terms = calc.terms.filterIndexed { i, _ -> i != index }))
                 },
@@ -337,7 +352,7 @@ private fun CallFields(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
         ) {
             Column(modifier = Modifier.weight(weight = 1f)) {
                 OperandCard(
@@ -347,7 +362,9 @@ private fun CallFields(
             }
             if (call.args.size > 1) {
                 TinyButton(
-                    text = "×",
+                    text = "Remove argument ${index + 1}",
+                    icon = WorkbenchIcons.Close,
+                    muted = true,
                     onClick = {
                         onChanged(call.copy(args = call.args.filterIndexed { i, _ -> i != index }))
                     },
@@ -360,7 +377,7 @@ private fun CallFields(
             text = "+ argument",
             onClick = {
                 onChanged(
-                    call.copy(args = call.args + BuilderOperand.Literal(text = "0", numeric = true)),
+                    call.copy(args = call.args + BuilderOperand.Literal(text = "0", kind = LiteralKind.NUMBER)),
                 )
             },
         )

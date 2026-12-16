@@ -30,6 +30,8 @@ import ruleengine.dsl.diagnostics.ParseException
 import ruleengine.dsl.lexer.Lexer
 import ruleengine.dsl.lexer.Token
 import ruleengine.dsl.lexer.TokenType
+import ruleengine.dsl.parser.Parser.Companion.ASC
+import ruleengine.dsl.parser.Parser.Companion.DESC
 import ruleengine.evaluator.compiled.DslFunctions
 
 /**
@@ -63,9 +65,12 @@ class Parser(private val input: String) {
             cursor.pos = value
         }
 
-    private companion object {
+    companion object {
         /** The `not_exists` block keyword, matched by text like every other structural word. */
-        const val NOT_EXISTS = "not_exists"
+        private const val NOT_EXISTS = "not_exists"
+
+        /** The prefix negation of a condition. */
+        private const val NOT = "not"
 
         /**
          * Identifiers that must never be read as the start of an implicitly `and`-joined condition:
@@ -75,7 +80,7 @@ class Parser(private val input: String) {
          * them, a misplaced one inside the condition would be read as a field of that name and reported
          * as an unknown field, instead of as the block ordering mistake it is.
          */
-        val INFIX_AND_BLOCK_KEYWORDS = setOf("then", "else", NOT_EXISTS, "and", "or", "ignoreCase")
+        private val INFIX_AND_BLOCK_KEYWORDS = setOf("then", "else", NOT_EXISTS, "and", "or", "ignoreCase")
 
         /**
          * The slice and ordering spellings, taken from [DslFunctions] rather than restated.
@@ -88,13 +93,22 @@ class Parser(private val input: String) {
          * [ASC] and [DESC] are read positionally inside the parentheses, so they are not reserved
          * words: a schema field named `asc` stays usable everywhere else in a rule.
          */
-        val TAKE: String = DslFunctions.SLICE_NAMES[0]
-        val TAKE_LAST: String = DslFunctions.SLICE_NAMES[1]
-        val SORT_BY: String = DslFunctions.SORT_NAMES.single()
-        val JOIN_BY_KEY: String = DslFunctions.JOIN_NAMES.single()
-        val OR_EMPTY: String = DslFunctions.OR_EMPTY_NAMES.single()
-        const val ASC = "asc"
-        const val DESC = "desc"
+        private val TAKE: String = DslFunctions.SLICE_NAMES[0]
+        private val TAKE_LAST: String = DslFunctions.SLICE_NAMES[1]
+        private val SORT_BY: String = DslFunctions.SORT_NAMES.single()
+        private val JOIN_BY_KEY: String = DslFunctions.JOIN_NAMES.single()
+        private val OR_EMPTY: String = DslFunctions.OR_EMPTY_NAMES.single()
+        private const val ASC = "asc"
+        private const val DESC = "desc"
+
+        /**
+         * True when [word] cannot name a member or field wherever a value is read: the block and infix keywords,
+         * `not` and the boolean literals. Compared without case, so a name never depends on its spelling to parse.
+         */
+        fun isReservedWord(word: String): Boolean {
+            val keyword = (INFIX_AND_BLOCK_KEYWORDS + NOT).any { it.equals(other = word, ignoreCase = true) }
+            return keyword || LiteralParser.isBooleanText(text = word)
+        }
     }
 
     private fun current(): Token {
@@ -336,7 +350,7 @@ class Parser(private val input: String) {
 
     private fun parseUnary(): ExpressionAst {
         val token = current()
-        if (token.type == TokenType.IDENT && token.text == "not") {
+        if (token.type == TokenType.IDENT && token.text == NOT) {
             advance()
             val inner = parseUnary()
             return NotAst(child = inner)

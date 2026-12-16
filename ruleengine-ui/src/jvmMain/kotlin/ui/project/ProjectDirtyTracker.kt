@@ -4,6 +4,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import ui.editor.rules.RuleEditorState
+import ui.project.model.ProjectFileKind
 import ui.project.model.ProjectSession
 
 /**
@@ -43,10 +44,19 @@ class ProjectDirtyTracker(
     }
 
     fun buffersDirty(): Boolean {
+        return ProjectFileKind.entries.any { kind -> bufferDirty(kind = kind) }
+    }
+
+    /** Whether the buffers of one kind hold unsaved work; for rules, any rule file of the working copy. */
+    fun bufferDirty(kind: ProjectFileKind): Boolean {
         revision.value // read so composition re-runs when baselines change
-        return dirtyState.isDirty(key = ProjectDirtyState.SCHEMA, content = state.schemaText.value) ||
-                dirtyState.isDirty(key = ProjectDirtyState.ACTIONS, content = state.actionSchemaText.value) ||
-                ruleFilesDirty()
+        return when (kind) {
+            ProjectFileKind.SCHEMA ->
+                dirtyState.isDirty(key = ProjectDirtyState.SCHEMA, content = state.schemaText.value)
+            ProjectFileKind.ACTIONS ->
+                dirtyState.isDirty(key = ProjectDirtyState.ACTIONS, content = state.actionSchemaText.value)
+            ProjectFileKind.RULE -> ruleFilesDirty()
+        }
     }
 
     /**

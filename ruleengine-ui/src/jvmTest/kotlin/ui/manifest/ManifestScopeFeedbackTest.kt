@@ -1,15 +1,20 @@
 package ui.manifest
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import ui.AppTheme
 import ui.manifest.model.EditableManifestEntry
 import ui.manifest.model.ManifestEditorState
 import ui.schema.IssueLevel
+import ui.theme.LocalWindowSize
 import ui.workbench.inspector.ManifestInspector
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -47,6 +52,7 @@ class ManifestScopeFeedbackTest {
     private fun renderCanvas(scope: String, assertions: DesktopTest) = runDesktopComposeUiTest {
         setContent {
             AppTheme {
+                CompositionLocalProvider(LocalWindowSize provides DpSize(width = 1_536.dp, height = 864.dp)) {
                 ManifestEditorPanel(
                     state = stateWith(scope = scope),
                     onStateChange = {},
@@ -58,6 +64,7 @@ class ManifestScopeFeedbackTest {
                     toYaml = { "" },
                     fieldTypes = fieldTypes,
                 )
+                }
             }
         }
         assertions()
@@ -183,7 +190,7 @@ class ManifestScopeFeedbackTest {
     @Test
     fun `an undeclared scope is kept and marked rather than dropped`() {
         renderInspector(scope = "tag") {
-            onNodeWithText(text = "tag ⚠").assertIsDisplayed()
+            onNodeWithText(text = "tag ⚠").performScrollTo().assertIsDisplayed()
         }
     }
 

@@ -5,10 +5,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -17,228 +21,286 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ruleengine.dsl.ast.ValueExpressionRenderer
-import ruleengine.dsl.ast.rule.RuleAst
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import ui.BgSurface
+import ui.PrimaryBlue
+import ui.PrimaryGlow
+import ui.TextPrimary
+import ui.TextSecondary
+import ui.builder.model.BuilderRule
+import ui.components.Cap
+import ui.components.InfoChip
+import ui.components.header.model.BadgeTone
+import ui.components.icons.WorkbenchIcon
+import ui.components.icons.WorkbenchIcons
+import ui.components.text.SeparatorWrappedText
+import ui.components.tonePair
 import ui.diagrams.model.DiagramData
-import ui.diagrams.model.RuleSource
-import ui.diagrams.render.DiagramChip
+import ui.diagrams.model.RunFileModel
+import ui.diagrams.model.RunModel
+import ui.diagrams.model.RunStepModel
+import ui.diagrams.model.message
 import ui.diagrams.render.DiagramConditionLine
-import ui.diagrams.render.DiagramEyebrow
-import ui.diagrams.render.DiagramIdentifier
-import ui.diagrams.render.DiagramNote
 import ui.diagrams.render.DiagramPlaceholderContent
+import ui.diagrams.render.diagramLink
+import ui.diagrams.render.ruleNumber
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.DiagramDimens
 import ui.util.Plurals
+import ui.workbench.rules.conditionLines
+import ui.workbench.rules.model.TableBranch
+import ui.workbench.rules.outcomes
 
 /**
- * A manifest entry drawn as the single connected unit the engine actually runs.
+ * C-30: a manifest entry as the one run the engine makes of it.
  *
- * `RuleEngineBuilder` flattens every rule file an entry lists into one ordered `List<RuleAst>`,
- * validates and compiles that list as one set, and evaluates all of it — the split into `.rule` files
- * exists for the author, not for the engine. Nothing in the editor showed that, so this view puts the
- * whole entry on one spine and demotes the file names to provenance bands.
- *
- * Order is information here, not decoration: manifest file order followed by in-file source order is
- * the evaluation order, and it is the order `matches` comes back in. Hence the running number down
- * the spine, continuous across file boundaries.
+ * `RuleEngineBuilder` joins every rule file of an entry into one ordered list, so the files are only captions on
+ * a single spine and the number on each rule counts across them. [chosenRuleId] is the rule open in the editor.
  */
 @Composable
-internal fun ManifestRunDiagram(data: DiagramData) {
-    if (data.sources.isEmpty()) {
-        Box(modifier = Modifier.fillMaxWidth().padding(all = 48.dp), contentAlignment = Alignment.Center) {
+internal fun ManifestRunDiagram(data: DiagramData, chosenRuleId: String? = null) {
+    if (data.entryId == null) {
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(all = DiagramDimens.STAGE_PADDING),
+            contentAlignment = Alignment.Center,
+        ) {
             DiagramPlaceholderContent(
                 headline = "No manifest entry loaded",
-                hint = "Load a manifest, then pick \"All files\" in the ☰ menu to see the whole entry",
+                hint = "Load a manifest to see the whole entry in run order",
             )
         }
         return
     }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(space = 4.dp),
-    ) {
-        EntryHeaderNode(data = data)
-        SpineBody(sources = data.sources)
-        ResultCollectorNode(ruleCount = data.sources.sumOf { source -> source.rules.size })
+    Column(modifier = Modifier.fillMaxWidth()) {
+        RunHead(data = data)
+        Spine(run = data.run, chosenRuleId = chosenRuleId, openFile = data.openFile)
+        ResultHead()
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EntryHeaderNode(data: DiagramData) {
-    val fileCount = data.sources.size
-    val ruleCount = data.sources.sumOf { source -> source.rules.size }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 8.dp))
-            .background(color = NodeBgRule)
-            .border(width = 1.dp, color = BorderRule, shape = RoundedCornerShape(size = 8.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(space = 6.dp)) {
-            DiagramEyebrow(text = "MANIFEST ENTRY")
-            DiagramIdentifier(
-                text = data.entryId ?: "(no entry selected)",
-                color = LabelRule,
-                fontSize = 15,
-                weight = FontWeight.Bold,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(space = 6.dp)) {
-                data.schemaPath?.let { path -> DiagramChip(text = path) }
-                data.actionsPath?.let { path -> DiagramChip(text = path) }
-                DiagramChip(text = "$fileCount file${Plurals.suffix(count = fileCount)} → $ruleCount rules")
+private fun RunHead(data: DiagramData) {
+    val run = data.run
+    val ruleCount = run.files.sumOf { file -> file.steps.size }
+    HeadBox {
+        Cap(text = "Manifest entry")
+        Text(
+            text = data.entryId ?: "(no entry selected)",
+            style = WorkbenchType.nodeTitle,
+            color = LabelRule,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
+            verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+        ) {
+            data.schemaPath?.let { path -> InfoChip(label = path) }
+            data.actionsPath?.let { path -> InfoChip(label = path) }
+            if (run.caption == null) {
+                InfoChip(label = "${run.files.size} file${Plurals.suffix(count = run.files.size)}")
             }
+            InfoChip(label = "$ruleCount rule${Plurals.suffix(count = ruleCount)}")
+        }
+        run.caption?.let { caption -> Text(text = caption, style = WorkbenchType.small, color = TextSecondary) }
+        if (run.engineWouldRefuse) {
+            Text(
+                text = "⚠ The engine would refuse this entry: a file does not parse or is missing.",
+                style = WorkbenchType.small,
+                color = TextSecondary,
+            )
         }
     }
 }
 
-/**
- * The files and their rules on one continuous spine.
- *
- * The line is drawn behind the whole block rather than per row, because a line that restarted at each
- * file band would say the opposite of what this view is for.
- */
 @Composable
-private fun SpineBody(sources: List<RuleSource>) {
-    var step = 0
+private fun ResultHead() {
+    HeadBox {
+        Text(text = "Evaluation result", style = WorkbenchType.h3, color = TextPrimary)
+        Text(
+            text = "Actions, variables and trace in run order. A stop skips all remaining rules.",
+            style = WorkbenchType.small,
+            color = TextSecondary,
+        )
+    }
+}
 
+@Composable
+private fun HeadBox(content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(size = DiagramDimens.TREE_HEAD_RADIUS)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape = shape)
+            .background(color = NodeBgRule)
+            .border(width = ControlDimens.BORDER, color = BorderRule, shape = shape)
+            .padding(horizontal = DiagramDimens.TREE_HEAD_PADDING_H, vertical = DiagramDimens.TREE_HEAD_PADDING_V),
+        verticalArrangement = Arrangement.spacedBy(space = DiagramDimens.TREE_HEAD_GAP),
+    ) {
+        content()
+    }
+}
+
+/** One rail behind every file and rule: a rail per file would say the files were separate runs. */
+@Composable
+private fun Spine(run: RunModel, chosenRuleId: String?, openFile: String?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = DiagramDimens.SPINE_MARGIN_START)
             .drawBehind {
-                val x = SPINE_X.toPx()
+                val x = DiagramDimens.SPINE_RAIL.toPx() / 2
                 drawLine(
                     color = LineColor,
                     start = Offset(x = x, y = 0f),
                     end = Offset(x = x, y = size.height),
-                    strokeWidth = ConnectorW.toPx(),
+                    strokeWidth = DiagramDimens.SPINE_RAIL.toPx(),
                 )
-            },
+            }
+            .padding(
+                start = DiagramDimens.SPINE_RAIL + DiagramDimens.SPINE_PADDING_START,
+                top = DiagramDimens.SPINE_PADDING_TOP,
+                bottom = DiagramDimens.SPINE_PADDING_BOTTOM,
+            ),
     ) {
-        sources.forEach { source ->
-            FileBand(source = source)
-            source.rules.forEach { rule ->
-                step += 1
-                RuleStepRow(index = step, rule = rule)
+        run.files.forEach { file ->
+            FileLabel(file = file)
+            file.steps.forEach { step ->
+                val chosen = step.ruleId() == chosenRuleId && (openFile == null || file.path == openFile)
+                RunNode(step = step, file = file.path, chosen = chosen)
             }
         }
     }
 }
 
-/**
- * A file name, deliberately quiet. Rules from two files are as connected as two rules in one file, so
- * the band is a caption on the spine rather than a container that breaks it.
- */
 @Composable
-private fun FileBand(source: RuleSource) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 34.dp, top = 14.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DiagramIdentifier(text = source.relativePath, color = TextDesc, fontSize = 11)
-        DiagramNote(text = "${source.rules.size} rule${Plurals.suffix(count = source.rules.size)}")
-        DiagramNote(
-            text = "grouping only — no runtime boundary",
-            color = TextDesc.copy(alpha = 0.6f),
-        )
-    }
-}
-
-@Composable
-private fun RuleStepRow(index: Int, rule: RuleAst) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        StepBadge(index = index)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape = RoundedCornerShape(size = 6.dp))
-                .background(color = NodeBgCondition)
-                .border(width = 1.dp, color = BorderCondition, shape = RoundedCornerShape(size = 6.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 4.dp),
-        ) {
-            DiagramIdentifier(text = rule.id, color = LabelRule)
-            DiagramConditionLine(text = ValueExpressionRenderer.renderExpression(expr = rule.condition))
-            if (rule.actions.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(space = 6.dp)) {
-                    rule.actions.forEach { action ->
-                        DiagramChip(
-                            text = "${action.name} ${action.arguments.joinToString(separator = ", ") { literal ->
-                                formatLiteral(literal)
-                            }}".trim(),
-                            textColor = LabelActionName,
-                            borderColor = BorderActions,
-                            background = NodeBgActions,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The running evaluation position, sitting on the spine so the numbering reads as one sequence. */
-@Composable
-private fun StepBadge(index: Int) {
-    Box(
-        modifier = Modifier
-            .padding(end = 10.dp)
-            .size(size = 24.dp)
-            .clip(shape = RoundedCornerShape(percent = 50))
-            .background(color = DiagramBg)
-            .border(width = 1.dp, color = BorderCondition, shape = RoundedCornerShape(percent = 50)),
-        contentAlignment = Alignment.Center,
-    ) {
+private fun FileLabel(file: RunFileModel) {
+    val problem = file.status.message()
+    file.path?.let { path -> FilePath(path = path, count = file.steps.size, problem = problem) }
+    problem?.let { message ->
         Text(
-            text = index.toString(),
-            style = TextStyle(fontSize = 10.sp, color = TextDesc, fontFamily = FontFamily.Monospace),
+            text = "⚠ $message",
+            style = WorkbenchType.small,
+            color = TextSecondary,
+            modifier = Modifier.padding(top = DiagramDimens.FILE_LABEL_MARGIN_TOP),
         )
     }
 }
 
-/**
- * Where the entry ends up: one result carrying every match.
- *
- * Spelled out because the engine's behaviour is easy to assume wrong — there is no priority, so this is
- * a collection point and not a winner. The one exception is named rather than left out: a branch ending
- * in `stop` does suppress the rules after it, and a reader who assumes "every rule always runs" would
- * misread a rule set built around a guard.
- */
 @Composable
-private fun ResultCollectorNode(ruleCount: Int) {
-    Box(
+private fun FilePath(path: String, count: Int, problem: String?) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp)
-            .clip(shape = RoundedCornerShape(size = 8.dp))
-            .background(color = NodeBgActions)
-            .border(width = 1.dp, color = BorderActions, shape = RoundedCornerShape(size = 8.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(top = DiagramDimens.FILE_LABEL_MARGIN_TOP, bottom = DiagramDimens.FILE_LABEL_MARGIN_BOTTOM)
+            .semantics(mergeDescendants = true) {
+                contentDescription =
+                    "File $path, $count rule${Plurals.suffix(count = count)}${problem?.let { ", $it" }.orEmpty()}"
+            },
+        horizontalArrangement = Arrangement.spacedBy(space = DiagramDimens.FILE_LABEL_GAP),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(space = 5.dp)) {
-            DiagramEyebrow(text = "RESULT", color = LabelActions)
-            DiagramIdentifier(
-                text = "EvaluationResult(matches, trace, variables, stoppedBy)",
-                color = LabelArg,
-                fontSize = 12,
-            )
-            DiagramNote(
-                text = "The $ruleCount rules are evaluated in the order numbered above and every " +
-                    "match is returned in that order. There is no priority: a rule only suppresses " +
-                    "the ones after it by ending its branch with `stop`.",
-            )
+        WorkbenchIcon(icon = WorkbenchIcons.File, contentDescription = null, tint = TextSecondary)
+        SeparatorWrappedText(
+            text = path,
+            style = WorkbenchType.mono,
+            color = TextSecondary,
+            modifier = Modifier.weight(weight = 1f, fill = false),
+        )
+        InfoChip(label = "$count rule${Plurals.suffix(count = count)}")
+    }
+}
+
+@Composable
+private fun RunNode(step: RunStepModel, file: String?, chosen: Boolean) {
+    val number = ruleNumber(number = step.number)
+    val state = if (chosen) ", selected" else ""
+    Box(modifier = Modifier.fillMaxWidth().padding(vertical = DiagramDimens.RUN_NODE_MARGIN_V)) {
+        RunCard(
+            step = step,
+            chosen = chosen,
+            description = "Rule $number ${step.ruleId()}${file?.let { ", $it" }.orEmpty()}$state",
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = DiagramDimens.ORD_OFFSET_X, y = DiagramDimens.ORD_OFFSET_Y)
+                .size(size = DiagramDimens.ORD_SIZE)
+                .background(color = BgSurface, shape = CircleShape)
+                .border(width = ControlDimens.BORDER, color = LineColor, shape = CircleShape)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = number, style = WorkbenchType.ord, color = TextPrimary)
         }
     }
 }
 
-private val SPINE_X = 12.dp
+@Composable
+private fun RunCard(step: RunStepModel, chosen: Boolean, description: String) {
+    val shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS)
+    val border = if (chosen) {
+        ControlDimens.BORDER + DiagramDimens.SELECTED_NODE_RING to PrimaryBlue
+    } else {
+        ControlDimens.BORDER to BorderCondition
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape = shape)
+            .background(color = if (chosen) PrimaryGlow else NodeBgCondition)
+            .diagramLink(shape = shape, description = description, onClick = null)
+            .border(width = border.first, color = border.second, shape = shape)
+            .padding(horizontal = DiagramDimens.RUN_CARD_PADDING_H, vertical = DiagramDimens.RUN_CARD_PADDING_V),
+        verticalArrangement = Arrangement.spacedBy(space = DiagramDimens.RUN_CARD_GAP),
+    ) {
+        Text(text = step.ruleId(), style = WorkbenchType.nodeTitle, color = LabelRule)
+        when (val rule = step.rule) {
+            is BuilderRule.Supported -> SupportedBody(rule = rule)
+            is BuilderRule.Unsupported ->
+                Text(text = "⚠ ${rule.reason}", style = WorkbenchType.small, color = TextSecondary)
+            BuilderRule.None -> Unit
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SupportedBody(rule: BuilderRule.Supported) {
+    rule.conditionLines().forEach { line -> DiagramConditionLine(text = line.exact) }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+    ) {
+        rule.outcomes().forEach { outcome ->
+            outcome.lines.forEach { line -> OutputTag(branch = outcome.branch, line = line) }
+        }
+    }
+}
+
+/** An output of the rule; a branch other than Then is named in front of it, and `stop` is amber. */
+@Composable
+private fun OutputTag(branch: TableBranch, line: String) {
+    val tone = if (line == STOP) BadgeTone.WARNING else branch.tone
+    val (textColor, background) = tonePair(tone = tone)
+    val text = if (branch == TableBranch.THEN) line else "${branch.label} · $line"
+    SeparatorWrappedText(
+        text = text,
+        style = WorkbenchType.tag,
+        color = textColor,
+        modifier = Modifier
+            .background(color = background, shape = RoundedCornerShape(size = ControlDimens.TAG_RADIUS))
+            .padding(horizontal = ControlDimens.TAG_PADDING_H, vertical = ControlDimens.TAG_PADDING_V),
+    )
+}
+
+private fun RunStepModel.ruleId(): String {
+    return when (val rule = rule) {
+        is BuilderRule.Supported -> rule.id
+        is BuilderRule.Unsupported -> rule.id
+        BuilderRule.None -> ""
+    }
+}
+
+private const val STOP = "stop"

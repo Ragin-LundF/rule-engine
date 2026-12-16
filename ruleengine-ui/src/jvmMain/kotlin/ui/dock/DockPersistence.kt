@@ -36,15 +36,15 @@ object DockPersistence {
         prefs.putBoolean(EXPANDED_PREFIX + surface.name, expanded)
     }
 
-    /** What the Builder's dock used to cap its body at, which was a readable amount of text. */
-    const val DEFAULT_HEIGHT: Float = 220f
+    /** The preview's height (D-10): `height = 116` in the prototype; a double-click on the grip returns to it. */
+    const val DEFAULT_HEIGHT: Float = 116f
 
-    /** Below this the header is most of the panel and the preview shows two lines. */
-    const val MIN_HEIGHT: Float = 120f
+    /** `Math.max(65, …)` in the prototype's grip drag. */
+    const val MIN_HEIGHT: Float = 65f
 
     /**
      * An upper bound rather than none: past this the canvas is the smaller half, and the dock is
-     * reference material. The window may impose a lower ceiling than this — see `CanvasDockScaffold`.
+     * reference material. The window imposes a lower ceiling (34 % of its height) — see `CanvasDockScaffold`.
      */
     const val MAX_HEIGHT: Float = 640f
 }

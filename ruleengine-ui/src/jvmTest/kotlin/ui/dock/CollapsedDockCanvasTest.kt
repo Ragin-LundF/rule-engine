@@ -3,14 +3,17 @@ package ui.dock
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import ui.AppTheme
 import ui.Bg
 import ui.dock.model.DockTab
+import ui.theme.LocalWindowSize
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -55,24 +58,28 @@ class CollapsedDockCanvasTest {
         runDesktopComposeUiTest(width = WIDTH, height = HEIGHT) {
             setContent {
                 AppTheme {
-                    Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
-                        CanvasDockScaffold(
-                            expanded = expanded,
-                            dockHeight = DOCK_HEIGHT.dp,
-                            onDockResize = { _, _ -> },
-                            dock = {
-                                EditorDock(
-                                    tabs = listOf(
-                                        DockTab(id = "file", title = FILE_TAB) { Text(text = "dock body") },
-                                    ),
-                                    selectedTabId = "file",
-                                    onSelectTab = {},
-                                    expanded = expanded,
-                                    onToggleExpanded = {},
-                                )
-                            },
-                            canvas = { Text(text = CANVAS, modifier = Modifier.fillMaxSize()) },
-                        )
+                    CompositionLocalProvider(
+                        LocalWindowSize provides DpSize(width = WIDTH.dp, height = HEIGHT.dp),
+                    ) {
+                        Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
+                            CanvasDockScaffold(
+                                expanded = expanded,
+                                dockHeight = DOCK_HEIGHT.dp,
+                                onDockResize = { _, _ -> },
+                                dock = {
+                                    EditorDock(
+                                        tabs = listOf(
+                                            DockTab(id = "file", title = FILE_TAB) { Text(text = "dock body") },
+                                        ),
+                                        selectedTabId = "file",
+                                        onSelectTab = {},
+                                        expanded = expanded,
+                                        onToggleExpanded = {},
+                                    )
+                                },
+                                canvas = { Text(text = CANVAS, modifier = Modifier.fillMaxSize()) },
+                            )
+                        }
                     }
                 }
             }

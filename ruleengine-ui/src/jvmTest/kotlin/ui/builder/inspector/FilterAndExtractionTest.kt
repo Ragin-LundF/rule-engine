@@ -16,6 +16,7 @@ import ui.builder.model.BuilderExtraction
 import ui.builder.model.BuilderFilter
 import ui.builder.model.BuilderOperand
 import ui.builder.model.BuilderPathStep
+import ui.builder.model.LiteralKind
 import ui.builder.model.catalog.BuilderCatalog
 import ui.builder.model.catalog.CatalogFieldInfo
 import kotlin.test.Test
@@ -55,7 +56,7 @@ class FilterAndExtractionTest {
                 path = listOf(BuilderPathStep(name = "items")),
             ),
             operator = ">",
-            right = BuilderOperand.Literal(text = "2", numeric = true),
+            right = BuilderOperand.Literal(text = "2", kind = LiteralKind.NUMBER),
         )
 
         assertEquals(

@@ -20,6 +20,7 @@ fun ActionsAreaScreen(
     onInspectAction: ((name: String) -> Unit)? = null,
     selectedActionName: String? = null,
     emittedBy: Map<String, Int> = emptyMap(),
+    unparsableFile: String? = null,
     onMessage: (String) -> Unit = {},
     yamlEditor: @Composable (
         value: TextFieldValue,
@@ -41,6 +42,7 @@ fun ActionsAreaScreen(
         onInspectAction = onInspectAction,
         selectedActionName = selectedActionName,
         emittedBy = emittedBy,
+        unparsableFile = unparsableFile,
         onMessage = onMessage,
         yamlEditor = yamlEditor,
     )

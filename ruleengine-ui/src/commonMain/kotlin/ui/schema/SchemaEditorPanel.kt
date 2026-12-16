@@ -13,14 +13,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import ui.TextSecondary
 import ui.components.SectionTitle
 import ui.editor.YamlEditorPane
 import ui.editor.yaml.YamlModelSync
 import ui.schema.canvas.SchemaCanvas
+import ui.schema.model.FieldReadersModel
 import ui.schema.model.SchemaEditorState
+import ui.schema.model.SchemaFoldModel
+import ui.theme.dimens.ControlDimens
 import ui.workbench.model.mode.SchemaMode
+import ui.workbench.workspace.canvasPadding
 
 /**
  * A composable panel for editing schemas, supporting both a visual editor and a YAML-based editor
@@ -50,14 +53,17 @@ fun SchemaEditorPanel(
     /** Which tab is open. Workbench state, held by the view model; the tabs themselves are in the
      *  area header, which is the same header every other area has. */
     mode: SchemaMode,
+    /** The canvas's folded structures; owned by the caller so a fold outlives the area. */
+    fold: SchemaFoldModel,
+    onFoldChange: (SchemaFoldModel) -> Unit,
 
     modifier: Modifier = Modifier,
     /** Shows one field in the Inspector. The whole row is the target now, not a 36 dp button. */
     onInspectField: ((path: String) -> Unit)? = null,
     /** The dotted path the Inspector is on, highlighted in the canvas. */
     selectedFieldPath: String? = null,
-    /** How many loaded rules read each field, by dotted path. */
-    readBy: Map<String, Int> = emptyMap(),
+    /** The loaded rules that read each field, by dotted path. */
+    readBy: FieldReadersModel = FieldReadersModel(),
     /** Where a refused gesture explains itself. */
     onMessage: (String) -> Unit = {},
     yamlEditor: @Composable (
@@ -74,13 +80,15 @@ fun SchemaEditorPanel(
     },
 ) {
     Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxSize().padding(paddingValues = canvasPadding()),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP),
     ) {
         when (mode) {
             SchemaMode.VISUAL -> SchemaCanvas(
                 state = sync.state,
                 onStateChange = { edited -> sync.state = edited },
+                fold = fold,
+                onFoldChange = onFoldChange,
                 modifier = Modifier.fillMaxSize(),
                 selectedPath = selectedFieldPath,
                 onSelectPath = { path -> onInspectField?.invoke(path) },
@@ -140,7 +148,7 @@ private fun YamlSchemaEditor(
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

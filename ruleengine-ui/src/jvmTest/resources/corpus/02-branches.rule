@@ -1,0 +1,66 @@
+# Corpus: output branches, actions and their arguments.
+
+rule "c-else-branch" {
+  description "Large and small orders get different labels."
+
+  when
+    gross > 1000
+
+  then
+    label "large"
+
+  else
+    label "small"
+}
+
+rule "c-else-stop" {
+  when
+    gross > 0
+
+  then
+    mark "has-gross"
+
+  else
+    stop
+}
+
+rule "c-then-stop" {
+  when
+    isPriority == true
+
+  then
+    pause
+    stop
+}
+
+rule "c-not-exists" {
+  when
+    gross > 1000
+
+  then
+    label "large"
+
+  else
+    label "small"
+
+  not_exists
+    mark "no-gross"
+    stop
+}
+
+rule "c-number-arguments" {
+  when
+    itemCount > 5
+
+  then
+    score 10
+    rate 0.25
+}
+
+rule "c-extract" {
+  when
+    orderCode regex "OR-[0-9]+"
+
+  then
+    extract orderCode regex("OR-([0-9]+)", 1) label $1
+}

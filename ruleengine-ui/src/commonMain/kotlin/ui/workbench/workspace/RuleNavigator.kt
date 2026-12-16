@@ -1,70 +1,70 @@
 package ui.workbench.workspace
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Divider
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ui.AccentCyan
-import ui.AccentGreen
-import ui.AccentOrange
-import ui.AccentPurple
-import ui.AccentRed
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import ui.Bg
+import ui.BorderColor
 import ui.PrimaryBlue
 import ui.TextPrimary
 import ui.TextSecondary
 import ui.builder.board.ribbon.RibbonModel
-import ui.builder.board.ribbon.VariableFlow
 import ui.builder.board.ribbon.model.RibbonCard
 import ui.builder.board.ribbon.model.RibbonGroup
+import ui.builder.components.row.PlainTextField
 import ui.builder.model.BuilderRule
+import ui.components.InfoChip
 import ui.components.TinyButton
-import ui.components.rotateVertically
-import ui.workbench.model.catalog.CatalogRuleStatus
+import ui.components.WithTooltip
+import ui.components.WorkbenchButton
+import ui.components.header.CompactName
+import ui.components.icons.WorkbenchIcon
+import ui.components.icons.WorkbenchIcons
+import ui.components.style.startAccentBar
+import ui.theme.LocalWindowSize
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.ResponsiveDimens
+import ui.theme.dimens.ShellDimens
 import ui.workbench.model.catalog.RuleTreeFile
+import ui.workbench.model.mode.AppArea
+import ui.workbench.workspace.filter.NavigatorFilter
 
 /**
- * The navigator: every rule of the entry in the order it runs, and what passes between them.
+ * C-07, the navigator: every rule of the entry in the order it runs, and what passes between them.
  *
- * It replaces the plain file-and-rule tree. A name alone said nothing about why a rule was where it
- * was; here each rule carries `↓ reads`, `↑ publishes` and `stops run`, which is the whole of what one
- * rule can do to another. The numbering runs across files because the run does not restart at a file,
- * and it is the number the context bar uses, so "Rule 3" means the same rule in both places.
+ * Each rule carries `↓ reads`, `↑ sets` and `Stops run`, which is the whole of what one rule can do to another.
+ * The numbering runs across files because the run does not restart at a file, and it is the number the
+ * context bar uses. A read with no earlier setter carries `⚠`: the rule parses and runs, and silently never
+ * fires. Search only filters ([NavigatorFilter]); a selected rule it hides is named, with a way back.
  *
- * Built on [RibbonModel] and [VariableFlow] — the board's own derivation — so the two cannot give
- * different answers about the same rules. A read with no earlier publisher is shown in the warning
- * colour: the rule parses and runs, and silently never fires.
- *
- * Its width is a constant and never measured from its content: a long variable name truncates inside
- * its chip rather than widening the column into the workspace.
+ * Built on [RibbonModel] — the board's own derivation — so the two cannot give different answers about the
+ * same rules. Its width comes from the window and counts the 1 dp line the caller draws after it.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
@@ -74,233 +74,326 @@ fun RuleNavigator(
     selectedRuleId: String?,
     onRuleSelected: (relativePath: String, ruleId: String) -> Unit,
     onAddRule: () -> Unit,
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
+    onCollapse: () -> Unit,
+    onShowArea: (AppArea) -> Unit,
     modifier: Modifier = Modifier,
+    collapseFocus: FocusRequester = remember { FocusRequester() },
 ) {
-    if (!expanded) {
-        CollapsedNavigator(onToggleExpanded = onToggleExpanded, modifier = modifier)
-        return
-    }
-
     val groups = remember(files, rules) { RibbonModel.groups(files = files, rules = rules) }
-    val statuses = remember(files) {
-        files.flatMap { file -> file.rules }.associate { rule -> rule.id to rule.status }
+    val descriptions = remember(rules) {
+        rules.filterIsInstance<BuilderRule.Supported>().associate { rule -> rule.id to rule.description }
     }
-    val collapsedFiles = remember { mutableStateMapOf<String, Boolean>() }
+    val badges = remember(groups) { NavigatorFilter.badgesByOrdinal(groups = groups) }
+    var query by remember { mutableStateOf(value = "") }
+    val shown = remember(groups, descriptions, badges, query) {
+        NavigatorFilter.filter(groups = groups, descriptions = descriptions, badges = badges, query = query)
+    }
+    val searching = query.isNotBlank()
+    val searchFocus = remember { FocusRequester() }
 
     Column(
         modifier = modifier
-            .width(width = WorkspaceLayout.NAVIGATOR_WIDTH)
+            .width(width = ResponsiveDimens.navigatorWidth(window = LocalWindowSize.current) - ControlDimens.BORDER)
             .fillMaxHeight()
             .testTag(tag = WorkspaceLayout.NAVIGATOR_TAG)
             .verticalScroll(state = rememberScrollState())
-            .padding(end = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 2.dp),
+            .padding(horizontal = ShellDimens.NAV_PADDING_H, vertical = ShellDimens.NAV_PADDING_V),
     ) {
-        NavigatorHeader(onAddRule = onAddRule, onToggleExpanded = onToggleExpanded)
+        NavigatorHeader(
+            ruleCount = groups.sumOf { group -> group.cardCount },
+            onAddRule = onAddRule,
+            onCollapse = onCollapse,
+            collapseFocus = collapseFocus,
+        )
+        SearchField(
+            query = query,
+            onQueryChange = { typed -> query = typed },
+            result = if (searching) searchResultText(shown = shown) else null,
+            focus = searchFocus,
+        )
+        if (searching) {
+            HiddenSelectionNotice(
+                selected = groups.cardOf(ruleId = selectedRuleId),
+                shown = shown,
+                onClearSearch = {
+                    query = ""
+                    // The button goes with the notice; focus would otherwise be lost.
+                    searchFocus.requestFocus()
+                },
+            )
+        }
+        RuleList(
+            groups = groups,
+            shown = shown,
+            badges = badges,
+            searching = searching,
+            selectedRuleId = selectedRuleId,
+            onRuleSelected = onRuleSelected,
+            onShowArea = onShowArea,
+        )
+        Legend(onEditFileOrder = { onShowArea(AppArea.MANIFEST) })
+    }
+}
 
-        groups.forEach { group ->
-            val open = collapsedFiles[group.relativePath] != true
+/** The files and their rules; while [searching], every file with a match is open. */
+@Suppress("FunctionNaming", "LongParameterList")
+@Composable
+private fun RuleList(
+    groups: List<RibbonGroup>,
+    shown: List<RibbonGroup>,
+    badges: Map<Int, List<String>>,
+    searching: Boolean,
+    selectedRuleId: String?,
+    onRuleSelected: (relativePath: String, ruleId: String) -> Unit,
+    onShowArea: (AppArea) -> Unit,
+) {
+    val collapsedFiles = remember { mutableStateMapOf<String, Boolean>() }
+    when {
+        groups.isEmpty() -> EmptyNotice(
+            text = "No rules to show yet.",
+            link = "Open a project or sample",
+            onLink = { onShowArea(AppArea.SAMPLES) },
+        )
+
+        shown.isEmpty() -> EmptyNotice(text = NavigatorFilter.NO_MATCH)
+        else -> shown.forEach { group ->
+            val open = searching || collapsedFiles[group.relativePath] != true
             FileHeader(
                 group = group,
+                siblings = groups.map { other -> other.relativePath },
                 open = open,
-                onToggle = { collapsedFiles[group.relativePath] = open },
+                onToggle = { collapsedFiles[group.relativePath] = collapsedFiles[group.relativePath] != true },
             )
             if (open) {
                 group.cards.forEach { card ->
                     RuleEntry(
                         card = card,
-                        status = statuses[card.ruleId],
-                        unresolved = VariableFlow.unresolvedReads(card = card, groups = groups),
+                        badges = badges[card.ordinal].orEmpty(),
                         selected = card.ruleId == selectedRuleId,
                         onClick = { onRuleSelected(group.relativePath, card.ruleId) },
                     )
                 }
             }
         }
-
-        Text(
-            text = "↓ reads a variable · ↑ publishes one. A rule only sees what rules above it publish, " +
-                "so this list is also the dependency order.",
-            style = MaterialTheme.typography.caption,
-            color = TextSecondary,
-            modifier = Modifier.padding(top = 12.dp, start = 4.dp),
-        )
     }
 }
 
 @Suppress("FunctionNaming")
 @Composable
-private fun NavigatorHeader(onAddRule: () -> Unit, onToggleExpanded: () -> Unit) {
+private fun NavigatorHeader(
+    ruleCount: Int,
+    onAddRule: () -> Unit,
+    onCollapse: () -> Unit,
+    collapseFocus: FocusRequester,
+) {
+    // `.row.between`: "+ Rule" sits in the free space between the title and the fold button.
     Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = "Run order", style = WorkbenchType.h2, color = TextPrimary, maxLines = 1)
+            InfoChip(label = "$ruleCount")
+        }
+        TinyButton(text = "+ Rule", onClick = onAddRule)
+        // Folded away entirely; the area bar's `☰ Rules` brings it back (Q-581).
+        TinyButton(
+            text = "Collapse rule list",
+            icon = WorkbenchIcons.Back,
+            onClick = onCollapse,
+            modifier = Modifier.focusRequester(focusRequester = collapseFocus),
+        )
+    }
+}
+
+/** The search field; its name carries [result]: Compose Desktop reads neither live regions nor state text. */
+@Suppress("FunctionNaming")
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit, result: String?, focus: FocusRequester) {
+    PlainTextField(
+        value = query,
+        placeholder = "Find rule, file or \$variable",
+        onValueChange = onQueryChange,
+        background = Bg,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = ShellDimens.NAV_SEARCH_MARGIN_V)
+            .focusRequester(focusRequester = focus)
+            .semantics {
+                contentDescription = result?.let { text -> "Find a rule, $text" } ?: "Find a rule"
+            },
+    )
+}
+
+/** Search keeps the selection; when it hides the selected rule, say so rather than let it vanish. */
+@Suppress("FunctionNaming")
+@Composable
+private fun HiddenSelectionNotice(selected: RibbonCard?, shown: List<RibbonGroup>, onClearSearch: () -> Unit) {
+    if (selected == null || shown.cardOf(ruleId = selected.ruleId) != null) return
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.CONTROL_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "RUN ORDER",
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+            text = "Selected rule ${ordinalText(card = selected)} · ${selected.ruleId} is hidden by the filter",
+            style = WorkbenchType.small,
             color = TextSecondary,
             modifier = Modifier.weight(weight = 1f),
         )
-        TinyButton(text = "+ Rule", onClick = onAddRule, primary = true)
-        TinyButton(text = "⟨", onClick = onToggleExpanded)
+        TinyButton(text = "Clear search", onClick = onClearSearch)
     }
 }
 
+/**
+ * `p.pad`; the search field's name says the same, but desktop reads a changed name only on the next
+ * focus, so a search that empties the list is not announced while typing.
+ */
 @Suppress("FunctionNaming")
 @Composable
-private fun FileHeader(group: RibbonGroup, open: Boolean, onToggle: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(vertical = 6.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
-    ) {
-        Text(
-            text = if (open) "▾" else "▸",
-            style = MaterialTheme.typography.caption,
-            color = TextSecondary,
-        )
-        Text(
-            text = group.relativePath.substringAfterLast(delimiter = '/'),
-            style = MaterialTheme.typography.caption.copy(fontFamily = FontFamily.Monospace),
-            color = TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+private fun EmptyNotice(text: String, link: String? = null, onLink: () -> Unit = {}) {
+    Column(modifier = Modifier.fillMaxWidth().padding(all = ControlDimens.PAD)) {
+        Text(text = text, style = WorkbenchType.body, color = TextSecondary)
+        link?.let { label -> TinyButton(text = label, onClick = onLink) }
     }
 }
 
-/** One rule: its number in the run, its id, and what it reads, publishes and whether it stops the run. */
-@OptIn(ExperimentalLayoutApi::class)
+/** `.file`: a flat full-width button that folds the file's rules; its tooltip is the full path. */
 @Suppress("FunctionNaming")
 @Composable
-private fun RuleEntry(
-    card: RibbonCard,
-    status: CatalogRuleStatus?,
-    unresolved: List<String>,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(size = 8.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape = shape)
-            .background(color = if (selected) PrimaryBlue.copy(alpha = 0.10f) else Color.Transparent)
-            .border(
-                width = 1.dp,
-                color = if (selected) PrimaryBlue.copy(alpha = 0.45f) else Color.Transparent,
-                shape = shape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+private fun FileHeader(group: RibbonGroup, siblings: List<String>, open: Boolean, onToggle: () -> Unit) {
+    WithTooltip(
+        text = group.relativePath,
+        modifier = Modifier.fillMaxWidth().padding(top = ShellDimens.NAV_FILE_MARGIN_TOP),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
-        ) {
-            Text(
-                text = "${card.ordinal}",
-                style = MaterialTheme.typography.caption,
-                color = TextSecondary,
-                softWrap = false,
-                modifier = Modifier.width(width = 18.dp),
+        WorkbenchButton(
+            onClick = onToggle,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics {
+                    val fold = if (open) "expanded" else "collapsed"
+                    contentDescription = "${group.relativePath}, ${rulesText(count = group.cardCount)}, $fold"
+                },
+            restColor = TextSecondary,
+            bordered = false,
+            paddingH = ShellDimens.NAV_FILE_PADDING,
+            paddingV = ShellDimens.NAV_FILE_PADDING,
+            alignment = Alignment.Start,
+        ) { color ->
+            WorkbenchIcon(
+                icon = if (open) WorkbenchIcons.Down else WorkbenchIcons.Next,
+                contentDescription = null,
+                tint = color,
             )
+            WorkbenchIcon(icon = WorkbenchIcons.File, contentDescription = null, tint = color)
             Text(
-                text = card.ruleId,
-                style = MaterialTheme.typography.body2.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-                color = if (selected) PrimaryBlue else TextPrimary,
+                text = CompactName.of(path = group.relativePath, siblings = siblings),
+                style = WorkbenchType.trailButton,
+                color = color,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(weight = 1f),
             )
-            status?.let { known -> StatusDot(status = known) }
+            Text(text = "${group.cardCount}", style = WorkbenchType.trailButton, color = color, maxLines = 1)
         }
-        val chips = chipsOf(card = card, unresolved = unresolved)
-        if (chips.isNotEmpty()) {
-            FlowRow(
-                modifier = Modifier.padding(start = 26.dp),
-                horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(space = 3.dp),
-            ) {
-                chips.forEach { chip -> FlowChip(text = chip.first, colour = chip.second) }
+    }
+}
+
+/** `.navRule`: ordinal, id and the meta line; selected adds the start bar and the bolder id. */
+@Suppress("FunctionNaming")
+@Composable
+private fun RuleEntry(card: RibbonCard, badges: List<String>, selected: Boolean, onClick: () -> Unit) {
+    val compact = ResponsiveDimens.isCompact(window = LocalWindowSize.current)
+    WorkbenchButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = ShellDimens.NAV_RULE_MARGIN_V)
+            .semantics { this.selected = selected },
+        restColor = TextPrimary,
+        bordered = false,
+        on = selected,
+        paddingH = if (compact) ShellDimens.NAV_RULE_PADDING_H_COMPACT else ShellDimens.NAV_RULE_PADDING_H,
+        paddingV = ShellDimens.NAV_RULE_PADDING_V,
+        alignment = Alignment.Start,
+        inside = if (selected) Modifier.startAccentBar() else Modifier,
+    ) { color ->
+        Row(horizontalArrangement = Arrangement.spacedBy(space = ShellDimens.NAV_RULE_GAP)) {
+            Text(
+                text = ordinalText(card = card),
+                style = WorkbenchType.num,
+                color = if (selected) PrimaryBlue else TextSecondary,
+                maxLines = 1,
+            )
+            Column(modifier = Modifier.weight(weight = 1f)) {
+                Text(
+                    text = card.ruleId,
+                    style = if (selected) WorkbenchType.navRuleSelected else WorkbenchType.navRule,
+                    color = color,
+                )
+                if (badges.isNotEmpty()) {
+                    Text(
+                        text = badges.joinToString(separator = " · "),
+                        style = WorkbenchType.navRuleMeta,
+                        color = color,
+                        modifier = Modifier
+                            .padding(top = ShellDimens.NAV_RULE_META_TOP)
+                            .semantics { contentDescription = spokenBadges(badges = badges) },
+                    )
+                }
             }
         }
     }
 }
 
-/** The chips for one rule: reads, then publishes, then the stop — the order a reader asks about them. */
-private fun chipsOf(card: RibbonCard, unresolved: List<String>): List<Pair<String, Color>> {
-    if (card.locked) {
-        return listOf("code only" to TextSecondary)
-    }
-    val reads = card.reads.map { name ->
-        if (name in unresolved) {
-            "↓ \$$name · nothing earlier sets it" to AccentOrange
-        } else {
-            "↓ \$$name" to AccentCyan
-        }
-    }
-    val sets = card.sets.map { name -> "↑ \$$name" to AccentPurple }
-    val stop = if (card.halts) listOf("stops run" to AccentRed) else emptyList()
-    return reads + sets + stop
-}
-
+/** Divider, the arrow legend, and the way to the manifest's file order, which is the run order between files. */
 @Suppress("FunctionNaming")
 @Composable
-private fun FlowChip(text: String, colour: Color) {
+private fun Legend(onEditFileOrder: () -> Unit) {
+    Spacer(modifier = Modifier.height(height = ControlDimens.BLOCK_GAP))
+    Divider(color = BorderColor)
+    val compact = ResponsiveDimens.isCompact(window = LocalWindowSize.current)
     Text(
-        text = text,
-        style = MaterialTheme.typography.caption.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-        color = colour,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        text = "↑ Sets a variable   ↓ Reads it\nRules run from top to bottom.",
+        style = WorkbenchType.small,
+        color = TextPrimary,
         modifier = Modifier
-            .clip(shape = RoundedCornerShape(size = 4.dp))
-            .background(color = colour.copy(alpha = 0.12f))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .padding(
+                horizontal = if (compact) CanvasDimens.SECTION_PADDING_COMPACT else CanvasDimens.SECTION_PADDING_H,
+                vertical = if (compact) CanvasDimens.SECTION_PADDING_COMPACT else CanvasDimens.SECTION_PADDING_V,
+            )
+            .semantics {
+                contentDescription = "Up arrow: sets a variable. Down arrow: reads it. Rules run from top to bottom."
+            },
     )
+    TinyButton(text = "Edit file order →", onClick = onEditFileOrder)
 }
 
-@Suppress("FunctionNaming")
-@Composable
-private fun StatusDot(status: CatalogRuleStatus) {
-    val colour = when (status) {
-        CatalogRuleStatus.VALID -> AccentGreen
-        CatalogRuleStatus.INVALID -> AccentRed
-        CatalogRuleStatus.DRAFT -> AccentOrange
-    }
-    Box(modifier = Modifier.size(size = 7.dp).clip(shape = CircleShape).background(color = colour))
+private fun rulesText(count: Int): String {
+    return if (count == 1) "1 rule" else "$count rules"
 }
 
-/** The folded navigator: one strip, the whole of which opens it again. */
-@Suppress("FunctionNaming")
-@Composable
-private fun CollapsedNavigator(onToggleExpanded: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .width(width = WorkspaceLayout.COLLAPSED_WIDTH)
-            .fillMaxHeight()
-            .testTag(tag = WorkspaceLayout.NAVIGATOR_TAG)
-            .clickable(onClick = onToggleExpanded),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        TinyButton(text = "⟩", onClick = onToggleExpanded, modifier = Modifier.padding(top = 6.dp))
-        Text(
-            text = "RUN ORDER",
-            style = MaterialTheme.typography.caption.copy(letterSpacing = 1.5.sp),
-            color = TextSecondary,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(top = 16.dp).rotateVertically(),
-        )
+private fun searchResultText(shown: List<RibbonGroup>): String {
+    val count = shown.sumOf { group -> group.cardCount }
+    return if (count == 0) NavigatorFilter.NO_MATCH else "${rulesText(count = count)} shown"
+}
+
+private fun ordinalText(card: RibbonCard): String {
+    return card.ordinal.toString().padStart(length = 2, padChar = '0')
+}
+
+private fun List<RibbonGroup>.cardOf(ruleId: String?): RibbonCard? {
+    return asSequence().flatMap { group -> group.cards }.firstOrNull { card -> card.ruleId == ruleId }
+}
+
+/** The meta line for a screen reader: the arrows and `⚠` are symbols, so they are said in words. */
+private fun spokenBadges(badges: List<String>): String {
+    return badges.joinToString(separator = ", ") { badge ->
+        badge.replace(oldValue = NavigatorFilter.READS, newValue = "reads ")
+            .replace(oldValue = NavigatorFilter.SETS, newValue = "sets ")
+            .replace(oldValue = " ⚠", newValue = ", nothing earlier sets it")
     }
 }

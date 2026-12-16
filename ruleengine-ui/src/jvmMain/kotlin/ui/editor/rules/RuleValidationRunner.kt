@@ -3,7 +3,10 @@ package ui.editor.rules
 import ruleengine.compiler.Validator
 import ruleengine.core.domain.dto.action.ActionSchema
 import ruleengine.core.domain.dto.field.FieldSchema
+import ruleengine.core.errors.Severity
+import ruleengine.core.errors.ValidationDiagnostic
 import ruleengine.dsl.ast.rule.AssignmentKindAst
+import ruleengine.dsl.diagnostics.ParseException
 import ruleengine.dsl.parser.Parser
 import ui.editor.rules.model.RuleValidationOutcome
 
@@ -37,5 +40,18 @@ internal object RuleValidationRunner {
             )
             RuleValidationOutcome.Completed(isValid = result.isValid, diagnostics = result.diagnostics)
         }.getOrElse { cause -> RuleValidationOutcome.Threw(cause = cause) }
+    }
+
+    /** A parse failure as the one problem Checks lists; empty for anything else that threw. */
+    fun parseProblems(cause: Throwable): List<ValidationDiagnostic> {
+        val parse = cause as? ParseException ?: return emptyList()
+        return listOf(
+            ValidationDiagnostic(
+                severity = Severity.ERROR,
+                message = parse.messageText,
+                line = parse.line,
+                column = parse.column,
+            ),
+        )
     }
 }

@@ -163,21 +163,18 @@ private fun LevelTag(level: IssueLevel?) {
 }
 
 /**
- * The badge for a tab holding [issues].
+ * The badge for a tab holding [issues]: their count.
  *
  * The count on the tab rather than inside the body, for the reason the panel this replaced already
  * recorded: a problem count nobody can see until they open a panel arrives after the mistake is saved.
- * Errors outrank warnings outrank notes, so a single number never hides the worse of two kinds.
  */
 internal fun checksBadge(issues: List<SchemaIssue>): DockBadge {
-    val errors = issues.count { issue -> issue.level == IssueLevel.ERROR }
-    val warnings = issues.count { issue -> issue.level == IssueLevel.WARNING }
-    return when {
-        errors > 0 -> DockBadge(text = errors.toString(), kind = DockBadgeKind.ERROR)
-        warnings > 0 -> DockBadge(text = warnings.toString(), kind = DockBadgeKind.WARNING)
-        issues.isNotEmpty() -> DockBadge(text = issues.size.toString(), kind = DockBadgeKind.INFO)
-        else -> DockBadge(text = "ok", kind = DockBadgeKind.OK)
-    }
+    return countBadge(count = issues.size)
+}
+
+/** C-24's Checks tag: amber while anything is open, green at 0. */
+internal fun countBadge(count: Int): DockBadge {
+    return DockBadge(text = count.toString(), kind = if (count > 0) DockBadgeKind.WARNING else DockBadgeKind.OK)
 }
 
 private val LEVEL_WIDTH = 52.dp

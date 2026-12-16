@@ -1,42 +1,39 @@
 package ui.builder.outline
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import ruleengine.core.domain.dto.RuleBranch
 import ruleengine.dsl.ast.rule.AssignmentKindAst
-import ui.AccentGreen
-import ui.AccentOrange
-import ui.AccentPurple
-import ui.AccentRed
 import ui.TextSecondary
+import ui.builder.BuilderToRuleDsl
 import ui.builder.OperandText
+import ui.builder.model.LiteralKind
 import ui.builder.model.catalog.CatalogActionInfo
+import ui.builder.model.containsRaw
 import ui.builder.model.mutable.BuilderEditorState
 import ui.builder.model.mutable.MutableBuilderAction
 import ui.builder.model.mutable.MutableBuilderVariable
+import ui.components.StatusBadge
 import ui.components.TinyButton
+import ui.components.header.model.BadgeTone
+import ui.components.icons.WorkbenchIcons
+import ui.theme.WorkbenchType
+import ui.theme.dimens.ControlDimens
 
 /**
- * One outcome block as an outline section: its rows, then what can be added to it.
+ * C-15: one outcome block as an outline section — its header with the add link, its statements, its stop.
  *
- * The three blocks read in the order the DSL requires — `then`, `else`, `not_exists` — so a rule edited
- * here always parses back. An optional block appears only once it holds something, because "the block
- * exists" and "the block has something in it" are the same state in the text: an empty `else` does not
- * parse.
+ * The three blocks read in the order the DSL requires — `then`, `else`, `not_exists` — so a rule edited here always
+ * parses back. An empty optional block is a section with nothing in it: the file has no such block until something
+ * is added, because an empty `else` does not parse.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
@@ -50,110 +47,76 @@ internal fun BranchOutline(
     onMessage: (String) -> Unit,
     inlineEditor: @Composable () -> Unit,
 ) {
-    val actions = state.actionsOf(branch = branch)
-    val variables = state.variablesOf(branch = branch)
     val stops = state.stopOf(branch = branch)
+    val statements = state.variablesOf(branch = branch).size + state.actionsOf(branch = branch).size
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        BranchHeader(branch = branch)
+        OutcomeHeader(branch = branch) {
+            OutcomeAddLink(
+                state = state,
+                branch = branch,
+                catalogActions = catalogActions,
+                empty = statements == 0 && !stops,
+                onEdited = onEdited,
+                onMessage = onMessage,
+            )
+        }
+        EmptyOutcomeNote(state = state, branch = branch)
 
         StatementRows(
             state = state,
             branch = branch,
-            variables = variables,
-            actions = actions,
             selectedStatementId = selectedStatementId,
             onSelectStatement = onSelectStatement,
-            onEdited = onEdited,
-            onMessage = onMessage,
             inlineEditor = inlineEditor,
         )
 
-        if (actions.isEmpty() && variables.isEmpty() && !stops) {
-            Text(
-                text = "(no outcome yet)",
-                style = MaterialTheme.typography.caption,
-                color = TextSecondary,
-                modifier = Modifier.padding(start = 22.dp, bottom = 2.dp),
-            )
-        }
-
-        // `stop` is a badge and never a row: there is nothing about it to edit, so a row with a
-        // dropdown and a value box would offer choices that do not exist. It is held as a flag on the
+        // `stop` is a tag and never a statement row: there is nothing about it to edit. It is held as a flag on the
         // branch, which is what keeps it pinned to the end however the author edits around it.
         if (stops) {
-            StopBadge(
-                onRemove = {
-                    state.setStop(branch = branch, stop = false)
-                    onEdited()
-                },
+            StopRow(
+                onRemove = { removeStop(state = state, branch = branch, onEdited = onEdited, onMessage = onMessage) },
             )
         }
-
-        BranchAddRow(
-            state = state,
-            branch = branch,
-            catalogActions = catalogActions,
-            stops = stops,
-            onEdited = onEdited,
-        )
     }
 }
 
 /**
  * The block's statements, assignments first.
  *
- * That order is the engine's, not a presentation choice: an assignment publishes its value before the
- * same rule's actions resolve, so an action that reads `$total` sees what the `set` above it wrote. A
- * reader who sees them in the other order would reasonably conclude the opposite.
+ * That order is the engine's, not a presentation choice: an assignment publishes its value before the same rule's
+ * actions resolve, so an action that reads `$total` sees what the `set` above it wrote.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
 private fun StatementRows(
     state: BuilderEditorState,
     branch: RuleBranch,
-    variables: List<MutableBuilderVariable>,
-    actions: List<MutableBuilderAction>,
     selectedStatementId: String?,
     onSelectStatement: (RuleBranch, String) -> Unit,
-    onEdited: () -> Unit,
-    onMessage: (String) -> Unit,
     inlineEditor: @Composable () -> Unit,
 ) {
-    variables.forEach { variable ->
-        StatementRow(
-            text = assignmentText(assignment = variable),
+    val variables = state.variablesOf(branch = branch)
+    variables.forEachIndexed { index, variable ->
+        StatementLine(
+            text = statementText(assignment = variable),
+            codeOnly = variable.expression.containsRaw,
+            editLabel = editLabel(branch = branch, number = index + 1),
             selected = variable.id == selectedStatementId,
             onSelect = { onSelectStatement(branch, variable.id) },
-            onRemove = {
-                removeStatement(
-                    state = state,
-                    id = variable.id,
-                    remove = { state.removeVariable(id = variable.id) },
-                    onEdited = onEdited,
-                    onMessage = onMessage,
-                )
-            },
         )
         if (variable.id == selectedStatementId) {
             InlineEditorFrame(content = inlineEditor)
         }
     }
 
-    actions.forEach { action ->
-        StatementRow(
-            text = actionText(action = action),
+    state.actionsOf(branch = branch).forEachIndexed { index, action ->
+        StatementLine(
+            text = statementText(action = action),
+            codeOnly = isCodeOnly(action = action),
+            editLabel = editLabel(branch = branch, number = variables.size + index + 1),
             selected = action.id == selectedStatementId,
             onSelect = { onSelectStatement(branch, action.id) },
-            onRemove = {
-                removeStatement(
-                    state = state,
-                    id = action.id,
-                    remove = { state.removeAction(id = action.id) },
-                    onEdited = onEdited,
-                    onMessage = onMessage,
-                )
-            },
         )
         if (action.id == selectedStatementId) {
             InlineEditorFrame(content = inlineEditor)
@@ -161,243 +124,151 @@ private fun StatementRows(
     }
 }
 
-/**
- * Removes a statement, or explains why it cannot go.
- *
- * The guard lives in [BuilderEditorState] rather than here because it is about what the DSL accepts —
- * a `then` block with nothing in it does not parse — so every caller has to respect it, not just this
- * canvas. All this function does is choose between the refusal and the removal.
- */
-private fun removeStatement(
-    state: BuilderEditorState,
-    id: String,
-    remove: () -> Unit,
-    onEdited: () -> Unit,
-    onMessage: (String) -> Unit,
-) {
-    val blocked = state.blockedRemoval(id = id)
-    if (blocked != null) {
-        onMessage(blocked)
-    } else {
-        remove()
-        onEdited()
-    }
-}
-
-/** The block's name and what it means, which is the part a reader needs and an author forgets. */
+/** C-15 header row: the branch tag, what it means, then [end] — the add link in the outline. */
 @Suppress("FunctionNaming")
 @Composable
-private fun BranchHeader(branch: RuleBranch) {
-    val (title, colour, hint) = when (branch) {
-        RuleBranch.THEN -> Triple("THEN", AccentGreen, "output when the condition holds")
-        RuleBranch.ELSE -> Triple("ELSE", AccentPurple, "output when the condition is false")
-        RuleBranch.NOT_EXISTS -> Triple(
-            "NOT EXISTS",
-            AccentOrange,
-            "output when the record could not decide it",
-        )
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-            color = colour,
-        )
-        Text(text = hint, style = MaterialTheme.typography.caption, color = TextSecondary)
-    }
-}
-
-/** One statement, one line, with its remove appearing only while it is selected. */
-@Suppress("FunctionNaming")
-@Composable
-private fun StatementRow(
-    text: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
-    ) {
-        Text(
-            text = "→",
-            style = MaterialTheme.typography.caption,
-            color = TextSecondary,
-            modifier = Modifier.width(width = 16.dp),
-        )
-        Column(modifier = Modifier.weight(weight = 1f)) {
-            StatementText(text = text, selected = selected, onClick = onSelect)
-        }
-        if (selected) {
-            TinyButton(text = "×", onClick = onRemove)
-        }
-    }
-}
-
-/** The `stop` marker: present or absent, nothing in between. */
-@Suppress("FunctionNaming")
-@Composable
-private fun StopBadge(onRemove: () -> Unit) {
-    Row(
-        modifier = Modifier.padding(start = 22.dp, top = 3.dp, bottom = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
-    ) {
-        Text(
-            text = "stop",
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-            color = AccentRed,
-            modifier = Modifier
-                .clip(shape = RoundedCornerShape(size = 4.dp))
-                .background(color = AccentRed.copy(alpha = 0.14f))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-        Text(
-            text = "no rule after this one is evaluated",
-            style = MaterialTheme.typography.caption,
-            color = TextSecondary,
-        )
-        TinyButton(text = "×", onClick = onRemove)
-    }
-}
-
-/** What can be added to this block. `+ stop` disappears once the block has one. */
-@Suppress("FunctionNaming", "LongParameterList")
-@Composable
-private fun BranchAddRow(
-    state: BuilderEditorState,
-    branch: RuleBranch,
-    catalogActions: List<CatalogActionInfo>,
-    stops: Boolean,
-    onEdited: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
-    ) {
-        TinyButton(
-            text = "+ action",
-            onClick = {
-                val first = catalogActions.firstOrNull()
-                state.addAction(
-                    defaultName = first?.name.orEmpty(),
-                    defaultArgCount = if (first?.argType == "none") 0 else 1,
-                    branch = branch,
-                )
-                onEdited()
-            },
-        )
-        TinyButton(
-            text = "+ set",
-            onClick = {
-                state.addVariable(
-                    defaultName = nextVariableName(state = state),
-                    branch = branch,
-                    kind = AssignmentKindAst.SET,
-                )
-                onEdited()
-            },
-        )
-        TinyButton(
-            text = "+ add to list",
-            onClick = {
-                state.addVariable(
-                    defaultName = nextVariableName(state = state),
-                    branch = branch,
-                    kind = AssignmentKindAst.ADD,
-                )
-                onEdited()
-            },
-        )
-        if (!stops) {
-            TinyButton(
-                text = "+ stop",
-                onClick = {
-                    state.setStop(branch = branch, stop = true)
-                    onEdited()
-                },
-            )
-        }
-    }
-}
-
-/**
- * The branches this rule does not have, as one offer rather than two ghost sections.
- *
- * Each used to get a full-width row with its own explanatory header, which made the empty half of a rule
- * taller on the page than the half carrying its logic — and put the least important thing on screen
- * first in line to be clipped. What a branch *means* is worth saying, but the place to say it is the
- * branch's own header once it exists, which is where [BranchHeader] already says it.
- */
-@Suppress("FunctionNaming")
-@Composable
-internal fun AddBranchRows(
-    branches: List<RuleBranch>,
-    catalogActions: List<CatalogActionInfo>,
-    state: BuilderEditorState,
-    onEdited: () -> Unit,
-) {
+internal fun OutcomeHeader(branch: RuleBranch, end: @Composable RowScope.() -> Unit = {}) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
     ) {
+        StatusBadge(label = branchName(branch = branch).uppercase(), tone = branchTone(branch = branch))
         Text(
-            text = "Also handle",
-            style = MaterialTheme.typography.caption,
+            text = branchMeaning(branch = branch),
+            style = WorkbenchType.small,
             color = TextSecondary,
+            modifier = Modifier.weight(weight = 1f),
         )
-        branches.forEach { branch ->
-            TinyButton(
-                text = if (branch == RuleBranch.ELSE) "+ else" else "+ not_exists",
-                onClick = {
-                    val first = catalogActions.firstOrNull()
-                    state.addAction(
-                        defaultName = first?.name.orEmpty(),
-                        defaultArgCount = if (first?.argType == "none") 0 else 1,
-                        branch = branch,
-                    )
-                    onEdited()
-                },
-            )
-        }
+        end()
     }
 }
 
 /**
- * A placeholder name that does not collide with one this rule already assigns.
- *
- * A blank name would generate `set  = …`, which does not parse — so the rule file would break the
- * moment the row is added rather than once the author has finished filling it in.
+ * C-15 statement row: an optional [lead] (the Board's grip), the statement as one token, the edit icon, and an
+ * optional [trail] (the Board's remove icon) at the end. Both the token and the edit icon open the statement's editor;
+ * with no [editLabel] the edit icon is left out.
  */
-private fun nextVariableName(state: BuilderEditorState): String {
-    val existing = state.variables + state.elseVariables + state.notExistsVariables
-    val taken = existing.map { variable -> variable.name }.toSet()
-    var index = existing.size + 1
-    while ("value$index" in taken) {
-        index++
+@Suppress("FunctionNaming", "LongParameterList")
+@Composable
+internal fun StatementLine(
+    text: String,
+    codeOnly: Boolean,
+    editLabel: String?,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    lead: @Composable () -> Unit = {},
+    trail: @Composable () -> Unit = {},
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().rowSurface(selected = selected),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+    ) {
+        lead()
+        Box(modifier = Modifier.weight(weight = 1f)) {
+            StatementTokens(text = text, codeOnly = codeOnly, onClick = onSelect)
+        }
+        if (editLabel != null) {
+            TinyButton(text = editLabel, icon = WorkbenchIcons.Edit, muted = true, onClick = onSelect)
+        }
+        trail()
     }
-    return "value$index"
 }
 
-private fun actionText(action: MutableBuilderAction): String {
-    val extraction = action.extraction
-    val prefix = if (extraction == null) {
-        ""
-    } else {
-        "extract ${extraction.sourceField} regex(\"${extraction.pattern}\", ${extraction.groupIndex}) "
+/**
+ * What an empty optional block means, under its header: without `else` nothing happens when the conditions are
+ * false; without `not_exists` missing data goes to `else`, and declaring it changes what NOT means for missing data
+ * (docs/rules.md, `not_exists`).
+ */
+@Suppress("FunctionNaming")
+@Composable
+internal fun EmptyOutcomeNote(state: BuilderEditorState, branch: RuleBranch) {
+    if (state.hasBranch(branch = branch)) {
+        return
     }
-    val argument = action.arguments.firstOrNull()?.takeIf { it.isNotBlank() }
-    return prefix + action.name + (argument?.let { " $it" } ?: "")
+    val note = when (branch) {
+        RuleBranch.THEN -> return
+        RuleBranch.ELSE -> "Without Else, nothing happens when the conditions are false."
+        RuleBranch.NOT_EXISTS ->
+            "Without it, missing data goes to Else. Adding it changes what NOT means for missing data."
+    }
+    Text(text = note, style = WorkbenchType.small, color = TextSecondary)
 }
 
-private fun assignmentText(assignment: MutableBuilderVariable): String {
+/** C-15 stop: the amber "Stop run" tag, what it does, and the close icon that removes it. */
+@Suppress("FunctionNaming")
+@Composable
+internal fun StopRow(onRemove: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+    ) {
+        StatusBadge(label = "Stop run", tone = BadgeTone.WARNING)
+        Text(
+            text = "Later rules will be skipped.",
+            style = WorkbenchType.small,
+            color = TextSecondary,
+            modifier = Modifier.weight(weight = 1f),
+        )
+        TinyButton(text = "Remove stop", icon = WorkbenchIcons.Close, onClick = onRemove)
+    }
+}
+
+/** Removes the stop of [branch], or says why not: a `then` holding only its stop would be empty and not parse. */
+internal fun removeStop(
+    state: BuilderEditorState,
+    branch: RuleBranch,
+    onEdited: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val statements = state.variablesOf(branch = branch).size + state.actionsOf(branch = branch).size
+    if (branch == RuleBranch.THEN && statements == 0) {
+        onMessage(KEEP_THEN)
+        return
+    }
+    state.setStop(branch = branch, stop = false)
+    onEdited()
+}
+
+/** "Then", "Else", "Not exists": the branch as C-15 names it. */
+internal fun branchName(branch: RuleBranch): String {
+    return when (branch) {
+        RuleBranch.THEN -> "Then"
+        RuleBranch.ELSE -> "Else"
+        RuleBranch.NOT_EXISTS -> "Not exists"
+    }
+}
+
+private fun branchMeaning(branch: RuleBranch): String {
+    return when (branch) {
+        RuleBranch.THEN -> "When true"
+        RuleBranch.ELSE -> "When false"
+        RuleBranch.NOT_EXISTS -> "When data is missing"
+    }
+}
+
+private fun branchTone(branch: RuleBranch): BadgeTone {
+    return when (branch) {
+        RuleBranch.THEN -> BadgeTone.SUCCESS
+        RuleBranch.ELSE -> BadgeTone.NEUTRAL
+        RuleBranch.NOT_EXISTS -> BadgeTone.WARNING
+    }
+}
+
+/** The edit icon's name: "Edit Then outcome 2" — the number tells the block's statements apart. */
+internal fun editLabel(branch: RuleBranch, number: Int): String {
+    return "Edit ${branchName(branch = branch)} outcome $number"
+}
+
+/** An action as the file writes it, its `extract` clause included. */
+internal fun statementText(action: MutableBuilderAction): String {
+    return BuilderToRuleDsl.renderAction(action = action).ifBlank { "…" }
+}
+
+/** A `set` or `add` as the file writes it. */
+internal fun statementText(assignment: MutableBuilderVariable): String {
     val value = OperandText.toDsl(operand = assignment.expression)
     val name = assignment.name.ifBlank { "…" }
     return when (assignment.kind) {
@@ -405,3 +276,10 @@ private fun assignmentText(assignment: MutableBuilderVariable): String {
         AssignmentKindAst.ADD -> "add $value to $name"
     }
 }
+
+/** True when an argument of [action] is kept as written (a list), which only Code or its code field edits. */
+internal fun isCodeOnly(action: MutableBuilderAction): Boolean {
+    return action.arguments.indices.any { index -> action.argumentKind(index = index) == LiteralKind.RAW }
+}
+
+private const val KEEP_THEN = "A rule needs at least one outcome in THEN — add another before removing the stop."

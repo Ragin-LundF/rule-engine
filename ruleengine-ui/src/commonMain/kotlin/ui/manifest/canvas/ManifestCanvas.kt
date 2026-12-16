@@ -1,65 +1,67 @@
 package ui.manifest.canvas
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Divider
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import ui.AccentCyan
-import ui.AccentGreen
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import ui.AccentOrange
-import ui.AccentRed
+import ui.BorderColor
 import ui.PrimaryBlue
-import ui.PrimaryBlueLight
 import ui.PrimaryGlow
-import ui.TextMuted
 import ui.TextPrimary
 import ui.TextSecondary
+import ui.components.CanvasHeading
+import ui.components.Cap
+import ui.components.InfoChip
+import ui.components.PanelCard
+import ui.components.SecondaryButton
+import ui.components.StatusBadge
 import ui.components.TinyButton
+import ui.components.header.model.BadgeTone
 import ui.manifest.RuleFileFlow
 import ui.manifest.model.EditableManifestEntry
 import ui.manifest.model.ManifestEditorState
+import ui.manifest.model.ManifestRuleFileModel
+import ui.manifest.model.withRuleMoved
 import ui.manifest.scopeIssue
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+import ui.workbench.model.catalog.CatalogRuleStatus
 
 /**
- * The manifest as an outline: each entry's properties on a rail, then its rule files in run order.
+ * The manifest (C-33): the project, then per entry its two schema files and its rule files in run order.
  *
- * What this replaces was a scrolling column of Material text fields with floating labels — a component
- * family that appears nowhere else in the app — inside bordered cards, one per entry. Eight fields for a
- * file with five keys.
- *
- * Every line here is a row like any other, and the two file paths are **links**: the manifest is the one
- * file whose whole job is to point at the other three, so pointing back is what it should do.
+ * The file paths of the schema and the actions are **links**: the manifest is the one file whose whole job
+ * is to point at the other three, so pointing back is what it should do. The rule files carry their
+ * variable flow and `Move earlier` / `Move later`, because the order is what decides whether a `$variable`
+ * a rule reads is set before it runs.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
 fun ManifestCanvas(
     state: ManifestEditorState,
     modifier: Modifier = Modifier,
+    onStateChange: (ManifestEditorState) -> Unit = {},
     /** The entry the project saves against, marked here. */
     activeEntryId: String? = null,
     selected: Boolean = false,
@@ -79,9 +81,13 @@ fun ManifestCanvas(
      * What each rule file publishes and reads, by manifest-relative path.
      *
      * Empty when the rules have not been parsed. A read with no earlier producer is drawn in the warning
-     * colour — the entry's one genuine warning, and the reason these rows are reorderable at all.
+     * tone — the entry's one genuine warning, and the reason these rows are reorderable at all.
      */
-    variableFlow: Map<String, RuleFileFlow> = emptyMap(),
+    variableFlow: List<RuleFileFlow> = emptyList(),
+    /** The rules of each rule file of the active entry, in manifest order, as the rows under the file path. */
+    ruleFiles: List<ManifestRuleFileModel> = emptyList(),
+    onOpenRuleFile: (relativePath: String) -> Unit = {},
+    onOpenRule: (relativePath: String, ruleId: String) -> Unit = { _, _ -> },
     /**
      * Each top-level field of the loaded schema and its type, lowercased.
      *
@@ -91,286 +97,118 @@ fun ManifestCanvas(
      */
     fieldTypes: Map<String, String>? = null,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(state = rememberScrollState()),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape = RoundedCornerShape(size = 6.dp))
-                .background(color = if (selected) PrimaryGlow else Color.Transparent)
-                .clickable(onClick = onSelectManifest)
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+    val activeEntry = state.entries.firstOrNull { entry -> entry.id == activeEntryId }
+        ?: state.entries.firstOrNull()
+
+    Column(modifier = modifier.fillMaxSize().verticalScroll(state = rememberScrollState())) {
+        Column(
+            modifier = Modifier.widthIn(max = CanvasDimens.CONTENT_MAX_WIDTH).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(space = ControlDimens.COL_GAP),
         ) {
-            Text(
-                text = state.name.ifBlank { "(unnamed project)" },
-                style = MaterialTheme.typography.h6.copy(fontFamily = FontFamily.Monospace),
-                color = if (state.name.isBlank()) AccentOrange else TextPrimary,
-            )
-            Text(
-                text = "which schema, which actions, which rule files — and in what order they run",
-                style = MaterialTheme.typography.caption,
-                color = TextSecondary,
-            )
-        }
-
-        state.entries.forEachIndexed { index, entry ->
-            EntrySection(
-                entry = entry,
-                ordinal = index + 1,
-                isActive = entry.id == activeEntryId,
-                fieldTypes = fieldTypes,
-                onSelect = { onSelectEntry(entry.id) },
-                onOpenSchema = onOpenSchema,
-                onOpenActions = onOpenActions,
-                exists = exists,
-                // Only the active entry's. The loaded rules are that entry's rules, and a sibling can
-                // list the same files in another order — which is precisely what changes the answer.
-                variableFlow = if (entry.id == activeEntryId) variableFlow else emptyMap(),
-            )
-        }
-        if (state.entries.isEmpty()) {
-            Text(
-                text = "(no entries — nothing says what to run)",
-                style = MaterialTheme.typography.caption,
-                color = AccentOrange,
-                modifier = Modifier.padding(start = 26.dp, top = 8.dp),
-            )
-        }
-    }
-}
-
-@Suppress("FunctionNaming")
-@Composable
-private fun EntryHeader(
-    entry: EditableManifestEntry,
-    ordinal: Int,
-    isActive: Boolean,
-    onSelect: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
-    ) {
-        Text(
-            text = "ENTRY $ordinal",
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-            color = PrimaryBlue,
-        )
-        Text(
-            text = entry.id.ifBlank { "(no id)" } + if (isActive) "" else " — not the entry being edited",
-            style = MaterialTheme.typography.caption,
-            color = TextSecondary,
-        )
-        if (!isActive) {
-            TinyButton(text = "edit this entry", onClick = onSelect)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(color = if (selected) PrimaryGlow else Color.Transparent)
+                    .clickable(role = Role.Button, onClick = onSelectManifest)
+                    .semantics { this.selected = selected },
+            ) {
+                CanvasHeading(
+                    title = state.name.ifBlank { "(unnamed project)" },
+                    summary = summaryOf(entry = activeEntry),
+                )
+            }
+            state.entries.forEachIndexed { index, entry ->
+                EntrySection(
+                    entry = entry,
+                    ordinal = index + 1,
+                    isActive = entry === activeEntry,
+                    editable = !state.isReadOnly,
+                    fieldTypes = fieldTypes,
+                    onSelect = { onSelectEntry(entry.id) },
+                    onOpenSchema = onOpenSchema,
+                    onOpenActions = onOpenActions,
+                    exists = exists,
+                    // Only the active entry's. The loaded rules are that entry's rules, and a sibling can
+                    // list the same files in another order — which is precisely what changes the answer.
+                    variableFlow = if (entry === activeEntry) variableFlow else emptyList(),
+                    ruleFiles = if (entry === activeEntry) ruleFiles else emptyList(),
+                    onOpenRuleFile = onOpenRuleFile,
+                    onOpenRule = onOpenRule,
+                    onEntryChange = { updated ->
+                        val entries = state.entries.mapIndexed { at, kept -> if (at == index) updated else kept }
+                        onStateChange(state.copy(entries = entries))
+                    },
+                )
+            }
+            if (state.entries.isEmpty()) {
+                Text(
+                    text = "(no entries — nothing says what to run)",
+                    style = WorkbenchType.small,
+                    color = AccentOrange,
+                )
+            }
         }
     }
 }
 
-/**
- * One entry: its four properties inside a rail, then its rule files.
- *
- * The rail rather than four separately highlighted rows, because they are all one selection — the entry.
- * Four highlighted rows would claim to be four.
- */
+private fun summaryOf(entry: EditableManifestEntry?): String {
+    entry ?: return "No entry defined."
+    val scope = if (entry.scope.isBlank()) "Once per document" else "Once per ${entry.scope}"
+    return "Active entry · ${entry.id.ifBlank { "(no id)" }} · $scope"
+}
+
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
 private fun EntrySection(
     entry: EditableManifestEntry,
     ordinal: Int,
     isActive: Boolean,
+    editable: Boolean,
     fieldTypes: Map<String, String>?,
     onSelect: () -> Unit,
     onOpenSchema: () -> Unit,
     onOpenActions: () -> Unit,
     exists: (String) -> Boolean,
-    variableFlow: Map<String, RuleFileFlow>,
+    variableFlow: List<RuleFileFlow>,
+    ruleFiles: List<ManifestRuleFileModel>,
+    onOpenRuleFile: (String) -> Unit,
+    onOpenRule: (String, String) -> Unit,
+    onEntryChange: (EditableManifestEntry) -> Unit,
 ) {
     EntryHeader(entry = entry, ordinal = ordinal, isActive = isActive, onSelect = onSelect)
+    PanelCard(modifier = Modifier.fillMaxWidth(), accent = PrimaryBlue) {
+        Column(verticalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP)) {
+            FileLinkRow(label = "Schema", path = entry.schemaPath, exists = exists, onOpen = onOpenSchema)
+            FileLinkRow(label = "Actions", path = entry.actionsPath, exists = exists, onOpen = onOpenActions)
+            ScopeRow(entry = entry, fieldTypes = fieldTypes)
 
-    PropertyRail(
-        entry = entry,
-        isActive = isActive,
-        fieldTypes = fieldTypes,
-        onSelect = onSelect,
-        onOpenSchema = onOpenSchema,
-        onOpenActions = onOpenActions,
-        exists = exists,
-    )
-
-    RuleFileList(entry = entry, exists = exists, variableFlow = variableFlow)
-}
-
-@Suppress("FunctionNaming")
-@Composable
-private fun RuleFileList(
-    entry: EditableManifestEntry,
-    exists: (String) -> Boolean,
-    variableFlow: Map<String, RuleFileFlow>,
-) {
-    RuleListHeader()
-    entry.rulePaths.forEachIndexed { index, path ->
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 1.dp, bottom = 1.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 6.dp),
-        ) {
+            Text(text = "File order", style = WorkbenchType.h2, color = TextPrimary)
             Text(
-                text = "${index + 1}",
-                style = MaterialTheme.typography.caption.copy(fontFamily = FontFamily.Monospace),
-                color = TextMuted,
-                modifier = Modifier.width(width = 18.dp),
+                text = "Each file can use variables set by earlier files. Moving a file changes evaluation.",
+                style = WorkbenchType.body,
+                color = TextSecondary,
             )
-            Text(
-                text = path,
-                style = MaterialTheme.typography.body2.copy(fontFamily = FontFamily.Monospace),
-                color = if (exists(path)) AccentCyan else AccentOrange,
-                maxLines = 1,
-                softWrap = false,
-            )
-            if (!exists(path)) {
-                Text(
-                    text = "not loaded ⚠",
-                    style = MaterialTheme.typography.caption,
-                    color = AccentOrange,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            VariableChips(flow = variableFlow[path])
         }
-        variableFlow[path]?.reads?.filterNot { read -> read.resolved }?.forEach { read ->
+        entry.rulePaths.forEachIndexed { index, path ->
+            RuleFileSection(
+                path = path,
+                index = index,
+                last = entry.rulePaths.lastIndex,
+                editable = editable,
+                exists = exists,
+                flow = variableFlow.getOrNull(index)?.takeIf { it.relativePath == path },
+                ruleFile = ruleFiles.getOrNull(index)?.takeIf { it.relativePath == path },
+                onOpenFile = { onOpenRuleFile(path) },
+                onOpenRule = { ruleId -> onOpenRule(path, ruleId) },
+                onMove = { to -> onEntryChange(entry.withRuleMoved(from = index, to = to)) },
+            )
+        }
+        if (entry.rulePaths.isEmpty()) {
             Text(
-                text = "reads \$${read.name} before any file publishes it — null on every run",
-                style = MaterialTheme.typography.caption,
+                text = "(no rule files — this entry has nothing to evaluate)",
+                style = WorkbenchType.small,
                 color = AccentOrange,
-                modifier = Modifier.padding(start = 36.dp),
-            )
-        }
-    }
-    if (entry.rulePaths.isEmpty()) {
-        Text(
-            text = "(no rule files — this entry has nothing to evaluate)",
-            style = MaterialTheme.typography.caption,
-            color = AccentOrange,
-            modifier = Modifier.padding(start = 30.dp),
-        )
-    }
-    Text(
-        text = "Reorder and add in the Inspector.",
-        style = MaterialTheme.typography.caption,
-        color = TextMuted,
-        modifier = Modifier.padding(start = 30.dp, top = 3.dp),
-    )
-}
-
-/**
- * The entry's four properties, on one rail.
- *
- * The rail rather than four separately highlighted rows, because they are all one selection — the entry.
- * Four highlighted rows would claim to be four.
- */
-@Suppress("FunctionNaming", "LongParameterList")
-@Composable
-private fun PropertyRail(
-    entry: EditableManifestEntry,
-    isActive: Boolean,
-    fieldTypes: Map<String, String>?,
-    onSelect: () -> Unit,
-    onOpenSchema: () -> Unit,
-    onOpenActions: () -> Unit,
-    exists: (String) -> Boolean,
-) {
-    // IntrinsicSize.Min is what gives the rail a height to fill; without it the Box collapses and the
-    // entry loses its bracket. Same requirement as the Builder's condition groups.
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(intrinsicSize = IntrinsicSize.Min),
-    ) {
-        Box(
-            modifier = Modifier
-                .width(width = 2.dp)
-                .fillMaxHeight()
-                .clip(shape = RoundedCornerShape(size = 1.dp))
-                .background(
-                    color = if (isActive) PrimaryBlue else PrimaryBlue.copy(alpha = RAIL_IDLE_ALPHA),
-                ),
-        )
-        Column(
-            modifier = Modifier
-                .weight(weight = 1f)
-                .background(
-                    color = if (isActive) PrimaryBlue.copy(alpha = RAIL_FILL_ALPHA) else Color.Transparent,
-                )
-                .clickable(onClick = onSelect)
-                .padding(start = 10.dp, top = 3.dp, bottom = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 2.dp),
-        ) {
-            KeyValue(key = "id", value = entry.id.ifBlank { "—" }, colour = AccentCyan) {
-                if (isActive) {
-                    Text(
-                        text = "the save target",
-                        style = MaterialTheme.typography.caption,
-                        color = PrimaryBlueLight,
-                    )
-                }
-            }
-            KeyValue(
-                key = "schema",
-                value = entry.schemaPath.ifBlank { "not set" },
-                colour = if (entry.schemaPath.isBlank()) AccentOrange else AccentCyan,
-                onValueClick = onOpenSchema.takeIf { entry.schemaPath.isNotBlank() },
-            ) {
-                FileNote(path = entry.schemaPath, exists = exists, opens = "schema")
-            }
-            KeyValue(
-                key = "actions",
-                value = entry.actionsPath.ifBlank { "not set" },
-                colour = if (entry.actionsPath.isBlank()) AccentOrange else AccentCyan,
-                onValueClick = onOpenActions.takeIf { entry.actionsPath.isNotBlank() },
-            ) {
-                FileNote(path = entry.actionsPath, exists = exists, opens = "actions")
-            }
-            KeyValue(
-                key = "scope",
-                value = entry.scope.ifBlank { "(none)" },
-                colour = if (entry.scope.isBlank()) TextMuted else AccentCyan,
-            ) {
-                ScopeNote(entry = entry, fieldTypes = fieldTypes)
-            }
-        }
-    }
-}
-
-/**
- * What a file publishes and what it reads, on the row.
- *
- * `↑` sets and `↓` reads, and a read that cannot resolve is orange — so the consequence of the order is
- * on the same line as the control that changes it.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Suppress("FunctionNaming")
-@Composable
-private fun VariableChips(flow: RuleFileFlow?) {
-    val present = flow ?: return
-    if (present.sets.isEmpty() && present.reads.isEmpty()) return
-
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(space = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 2.dp),
-    ) {
-        present.sets.forEach { name -> VariableChip(text = "↑\$$name", colour = AccentGreen) }
-        present.reads.forEach { read ->
-            VariableChip(
-                text = "↓\$${read.name}",
-                colour = if (read.resolved) AccentOrange else AccentRed,
+                modifier = Modifier.padding(top = ControlDimens.ROW_GAP),
             )
         }
     }
@@ -378,128 +216,155 @@ private fun VariableChips(flow: RuleFileFlow?) {
 
 @Suppress("FunctionNaming")
 @Composable
-private fun VariableChip(text: String, colour: Color) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.caption.copy(fontFamily = FontFamily.Monospace),
-        color = colour,
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier
-            .clip(shape = RoundedCornerShape(percent = 50))
-            .background(color = colour.copy(alpha = CHIP_ALPHA))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
-    )
-}
-
-@Suppress("FunctionNaming")
-@Composable
-private fun RuleListHeader() {
+private fun EntryHeader(entry: EditableManifestEntry, ordinal: Int, isActive: Boolean, onSelect: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
     ) {
-        Text(
-            text = "RULES",
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.Bold),
-            color = PrimaryBlue,
-        )
-        Text(
-            text = "this order is the run order — a \$variable is visible only to the files after " +
-                "the one that sets it",
-            style = MaterialTheme.typography.caption,
-            color = TextSecondary,
-        )
+        Cap(text = "Entry $ordinal")
+        Text(text = entry.id.ifBlank { "(no id)" }, style = WorkbenchType.mono, color = TextPrimary)
+        if (isActive) {
+            InfoChip(label = "the save target")
+        } else {
+            TinyButton(text = "edit this entry", onClick = onSelect)
+        }
     }
 }
 
-@Suppress("FunctionNaming", "LongParameterList")
+/** A schema file row: its label, then the path as a link that opens that area, or "Not linked". */
+@Suppress("FunctionNaming")
 @Composable
-private fun KeyValue(
-    key: String,
-    value: String,
-    colour: Color,
-    onValueClick: (() -> Unit)? = null,
-    trailing: @Composable () -> Unit = {},
-) {
+private fun FileLinkRow(label: String, path: String, exists: (String) -> Boolean, onOpen: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
     ) {
-        Text(
-            text = key,
-            style = MaterialTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
-            color = TextMuted,
-            modifier = Modifier.width(width = 58.dp),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.body2.copy(fontFamily = FontFamily.Monospace),
-            color = colour,
-            maxLines = 1,
-            softWrap = false,
-            modifier = if (onValueClick == null) {
-                Modifier
-            } else {
-                Modifier
-                    .clip(shape = RoundedCornerShape(size = 4.dp))
-                    .border(
-                        width = 1.dp,
-                        color = colour.copy(alpha = LINK_BORDER_ALPHA),
-                        shape = RoundedCornerShape(size = 4.dp),
-                    )
-                    .clickable(onClick = onValueClick)
-                    .padding(horizontal = 4.dp)
-            },
-        )
-        trailing()
+        Text(text = label, style = WorkbenchType.body, color = TextSecondary)
+        TinyButton(text = "${path.ifBlank { "Not linked" }} →", onClick = onOpen)
+        when {
+            path.isBlank() -> WarningNote(text = "the entry cannot load without it")
+            !exists(path) -> WarningNote(text = "not loaded ⚠")
+        }
     }
 }
 
 @Suppress("FunctionNaming")
 @Composable
-private fun FileNote(path: String, exists: (String) -> Boolean, opens: String) {
-    if (path.isBlank()) {
-        Text(
-            text = "the entry cannot load without it",
-            style = MaterialTheme.typography.caption,
-            color = AccentOrange,
-        )
-        return
-    }
-    if (!exists(path)) {
-        Text(
-            text = "not loaded ⚠",
-            style = MaterialTheme.typography.caption,
-            color = AccentOrange,
-        )
-        return
-    }
-    Text(
-        text = "opens the $opens area",
-        style = MaterialTheme.typography.caption,
-        color = TextMuted,
-    )
-}
-
-@Suppress("FunctionNaming")
-@Composable
-private fun ScopeNote(entry: EditableManifestEntry, fieldTypes: Map<String, String>?) {
+private fun ScopeRow(entry: EditableManifestEntry, fieldTypes: Map<String, String>?) {
     val issue = scopeIssue(scope = entry.scope, fieldTypes = fieldTypes)
-    Text(
-        text = when {
-            issue != null -> "$issue ⚠"
-            entry.scope.isBlank() -> "the rules run once per document"
-            else -> "the rules run once per member"
-        },
-        style = MaterialTheme.typography.caption,
-        color = if (issue != null) AccentOrange else TextMuted,
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+    ) {
+        Text(text = "Scope", style = WorkbenchType.body, color = TextSecondary)
+        Text(text = entry.scope.ifBlank { "(none)" }, style = WorkbenchType.mono, color = TextPrimary)
+        if (issue != null) WarningNote(text = "$issue ⚠")
+    }
+}
+
+/** One rule file: ordinal, path, the variables it publishes and reads, and the two moves. */
+@Suppress("FunctionNaming", "LongParameterList")
+@Composable
+private fun RuleFileSection(
+    path: String,
+    index: Int,
+    last: Int,
+    editable: Boolean,
+    exists: (String) -> Boolean,
+    flow: RuleFileFlow?,
+    ruleFile: ManifestRuleFileModel?,
+    onOpenFile: () -> Unit,
+    onOpenRule: (String) -> Unit,
+    onMove: (Int) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = ControlDimens.ROW_GAP)) {
+        Divider(color = BorderColor, thickness = ControlDimens.BORDER)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = ControlDimens.ROW_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.ROW_GAP),
+        ) {
+            InfoChip(label = "${index + 1}")
+            TinyButton(text = "$path →", onClick = onOpenFile)
+            if (!exists(path)) WarningNote(text = "not loaded ⚠")
+            Row(modifier = Modifier.weight(weight = 1f)) {}
+            MoveButton(arrow = "↑", description = "Move $path earlier", enabled = editable && index > 0) {
+                onMove(index - 1)
+            }
+            MoveButton(arrow = "↓", description = "Move $path later", enabled = editable && index < last) {
+                onMove(index + 1)
+            }
+        }
+        RuleRows(ruleFile = ruleFile, onOpenRule = onOpenRule)
+        VariableBadges(flow = flow)
+        flow?.reads?.filterNot { read -> read.resolved }?.forEach { read ->
+            WarningNote(text = "reads \$${read.name} before any file publishes it — null on every run")
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun MoveButton(arrow: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    SecondaryButton(
+        text = arrow,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.semantics { contentDescription = description },
     )
 }
 
-private const val RAIL_IDLE_ALPHA: Float = 0.35f
-private const val RAIL_FILL_ALPHA: Float = 0.06f
-private const val LINK_BORDER_ALPHA: Float = 0.45f
-private const val CHIP_ALPHA: Float = 0.16f
+/** `↑` sets and `↓` reads; a read that cannot resolve is a warning, next to the control that changes it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Suppress("FunctionNaming")
+@Composable
+private fun VariableBadges(flow: RuleFileFlow?) {
+    if (flow == null || (flow.sets.isEmpty() && flow.reads.isEmpty())) return
+    FlowRow(
+        modifier = Modifier.padding(top = ControlDimens.TAG_GAP),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+    ) {
+        flow.sets.forEach { name -> StatusBadge(label = "↑\$$name", tone = BadgeTone.SUCCESS) }
+        flow.reads.forEach { read ->
+            StatusBadge(
+                label = "↓\$${read.name}",
+                tone = if (read.resolved) BadgeTone.NEUTRAL else BadgeTone.WARNING,
+            )
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun WarningNote(text: String) {
+    Text(text = text, style = WorkbenchType.small, color = AccentOrange)
+}
+
+/** The rules of one file: each id opens that rule, with its status as a badge. */
+@OptIn(ExperimentalLayoutApi::class)
+@Suppress("FunctionNaming")
+@Composable
+private fun RuleRows(ruleFile: ManifestRuleFileModel?, onOpenRule: (String) -> Unit) {
+    ruleFile ?: return
+    val rules = ruleFile.rules
+    if (rules == null) {
+        WarningNote(text = "does not parse")
+        return
+    }
+    rules.forEach { rule ->
+        Row(
+            modifier = Modifier.padding(top = ControlDimens.TAG_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+        ) {
+            TinyButton(text = rule.id, onClick = { onOpenRule(rule.id) })
+            StatusBadge(
+                label = rule.status.label,
+                tone = if (rule.status == CatalogRuleStatus.INVALID) BadgeTone.WARNING else BadgeTone.NEUTRAL,
+            )
+        }
+    }
+}

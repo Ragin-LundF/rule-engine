@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import ruleengine.core.errors.Severity
 import ruleengine.core.errors.ValidationDiagnostic
@@ -13,6 +14,7 @@ import ui.dsl.annotateRule
 import ui.theme.ThemeController
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 private val SCHEMA_TEXT = """
@@ -137,10 +139,14 @@ class SyntaxHighlighterTest {
     }
 
     @Test
-    fun `strings and numbers get distinct colours`() {
+    fun `numbers share the value colour of strings`() {
         val result = annotate(text = "rule \"r\" {\n  when\n    amount >= 500\n  then\n    label \"x\"\n}")
 
-        assertTrue(actual = colorOf(annotated = result, token = "500") != colorOf(annotated = result, token = "\"r\""))
+        assertEquals(
+            expected = assertNotNull(actual = colorOf(annotated = result, token = "\"r\"")),
+            actual = colorOf(annotated = result, token = "500"),
+            message = "a number is a value, coloured like a string (design decision D-5)",
+        )
     }
 
     /** The token holds the decoded value; the colour has to cover what was typed, quotes and escapes included. */
@@ -270,5 +276,95 @@ class SyntaxHighlighterTest {
         )
 
         assertTrue(actual = result.spanStyles.none { it.item.textDecoration == TextDecoration.Underline })
+    }
+
+    @Test
+    fun `every path segment, member, join alias and variable is coloured`() {
+        val nested = FieldSchemaLoader.loadFromString(
+            content = """
+                schema: nested
+                fields:
+                  report:
+                    type: object
+                    fields:
+                      income:
+                        type: object
+                        fields:
+                          total:
+                            type: decimal
+                            operators: [gte]
+                  items:
+                    type: collection
+                    fields:
+                      qty:
+                        type: integer
+                        operators: [gte]
+            """.trimIndent(),
+            nameHint = "nested",
+        )
+        val result = annotateRule(
+            text = "report.income.total >= \$min\nsum(items[qty > 1])\njoinByKey(\"k\", sale: items.qty)",
+            schema = nested,
+            actions = actions,
+        )
+
+        val field = ui.ColorField
+        listOf("report", "income", "total", "qty", "sale").forEach { name ->
+            assertEquals(expected = field, actual = colorOf(annotated = result, token = name), message = name)
+        }
+        assertEquals(expected = ui.ColorKeyword, actual = colorOf(annotated = result, token = "\$min"))
+        assertEquals(
+            expected = FontWeight(650),
+            actual = stylesOn(annotated = result, token = "\$min").firstNotNullOf { it.fontWeight },
+        )
+    }
+
+    private val countSchema = FieldSchemaLoader.loadFromString(
+        content = """
+            schema: counts
+            fields:
+              items:
+                type: collection
+                fields:
+                  count:
+                    type: integer
+                    operators: [gte]
+        """.trimIndent(),
+        nameHint = "counts",
+    )
+
+    private fun annotateCounts(text: String): AnnotatedString {
+        return annotateRule(text = text, schema = countSchema, actions = actions)
+    }
+
+    private fun colourAt(annotated: AnnotatedString, offset: Int): Color? {
+        return annotated.spanStyles
+            .filter { offset >= it.start && offset < it.end }
+            .firstNotNullOfOrNull { it.item.color.takeIf { c -> c.alpha > 0f } }
+    }
+
+    @Test
+    fun `a member named like a function is a field in a path and a function when called`() {
+        val text = "items.count >= 1 and count(items) >= 1"
+        val result = annotateCounts(text = text)
+
+        assertEquals(expected = ui.ColorField, actual = colourAt(annotated = result, offset = text.indexOf("count")))
+        assertEquals(
+            expected = ui.ColorOp,
+            actual = colourAt(annotated = result, offset = text.lastIndexOf("count")),
+        )
+    }
+
+    @Test
+    fun `a field name inside a string or a comment is not coloured as a field`() {
+        val text = "label \"purpose\" # purpose\npurpose contains \"x\""
+        val result = annotate(text = text)
+
+        val inString = text.indexOf("purpose")
+        val inComment = text.indexOf("# purpose") + 2
+        val asField = text.lastIndexOf("purpose")
+        assertEquals(expected = ui.ColorString, actual = colourAt(annotated = result, offset = inString))
+        assertEquals(expected = ui.TextMuted, actual = colourAt(annotated = result, offset = inComment))
+        assertEquals(expected = ui.ColorField, actual = colourAt(annotated = result, offset = asField))
     }
 }

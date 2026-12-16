@@ -1,8 +1,13 @@
 package ui.components.header.model
 
-/** What a badge on a binding chip means, mapped to a colour by the chip rather than by the caller. */
+/**
+ * What a tag means, mapped to its colours by the tag rather than by the caller (design-tokens §2.4): `INFO` is
+ * the default `.tag`, then `green`, `gray`, `amber` and `bad`.
+ */
 enum class BadgeTone {
     INFO,
+    SUCCESS,
+    NEUTRAL,
     WARNING,
     ERROR,
 }

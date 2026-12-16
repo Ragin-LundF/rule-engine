@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import ui.editor.rules.RuleEditorState
 import ui.editor.rules.model.StatusKind
 import ui.pickInputJsonFile
+import ui.tester.model.SimulationOutcome
 import ui.tester.model.TestInputState
 
 /**
@@ -30,13 +31,51 @@ internal class RuleTestController(
     val input: MutableState<TestInputState> = mutableStateOf(value = TestInputState.Empty)
 
     /**
+     * A run started with `explainRefusal` that ended in invalid JSON or a refused run, until
+     * [dismissRefusal]. The context column explains it in a dialog; Test mode shows the outcome inline.
+     */
+    val refusal: MutableState<SimulationOutcome?> = mutableStateOf(value = null)
+
+    fun dismissRefusal() {
+        refusal.value = null
+    }
+
+    /** Bumped by every edit that makes an outcome stale, so a run that an edit overtook drops its result. */
+    private var generation = 0
+
+    /** Drops the last outcome: it answered for rules, schema or actions that are no longer there. */
+    fun entryChanged() {
+        generation++
+        input.value = input.value.copy(outcome = SimulationOutcome.Idle)
+    }
+
+    /**
+     * Every change the test panels make to [input] goes through here. A different record or test target drops
+     * the last outcome, because it answered for a record or rule that is no longer chosen.
+     */
+    fun update(next: TestInputState) {
+        val current = input.value
+        if (next.inputJson == current.inputJson && next.selectedRuleId == current.selectedRuleId) {
+            input.value = next
+            return
+        }
+        generation++
+        input.value = next.copy(outcome = SimulationOutcome.Idle)
+    }
+
+    fun inputChanged(json: String) {
+        update(next = input.value.copy(inputJson = json))
+    }
+
+    /**
      * Runs [ruleText] against the current input JSON.
      *
      * `simulateOrFailure` is what keeps a thrown simulation from stranding the button on "Running…",
      * and the status message means a run always leaves a mark outside the panel's own scroll area.
      */
-    fun run(ruleText: String) {
+    fun run(ruleText: String, explainRefusal: Boolean = false) {
         scope.launch {
+            val started = generation
             input.value = input.value.copy(isRunning = true)
             val result = service.simulateOrFailure(
                 schemaText = state.schemaText.value,
@@ -50,7 +89,14 @@ internal class RuleTestController(
                 scope = state.activeScope.orEmpty(),
                 missingCollectionsAsEmpty = state.activeMissingCollectionsAsEmpty,
             )
+            if (generation != started) {
+                input.value = input.value.copy(isRunning = false)
+                return@launch
+            }
             input.value = input.value.copy(isRunning = false, outcome = result.outcome)
+            if (explainRefusal && result.outcome.isRefusal()) {
+                refusal.value = result.outcome
+            }
             state.setStatus(
                 msg = runStatusMessage(outcome = result.outcome),
                 kind = runStatusKind(outcome = result.outcome),
@@ -66,8 +112,12 @@ internal class RuleTestController(
                 state.setStatus(msg = "Input JSON load cancelled", kind = StatusKind.IDLE)
                 return@launch
             }
-            input.value = input.value.copy(inputJson = content)
+            inputChanged(json = content)
             state.setStatus(msg = "Input JSON loaded", kind = StatusKind.SUCCESS)
         }
     }
+}
+
+private fun SimulationOutcome.isRefusal(): Boolean {
+    return this is SimulationOutcome.InvalidJson || this is SimulationOutcome.ValidationFailed
 }

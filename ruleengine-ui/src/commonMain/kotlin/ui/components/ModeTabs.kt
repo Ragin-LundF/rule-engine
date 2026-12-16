@@ -1,27 +1,21 @@
 package ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import ui.BgElevated
-import ui.BgHover
-import ui.PrimaryBlue
-import ui.TextOnPrimary
-import ui.TextPrimary
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import ui.TextSecondary
+import ui.theme.LocalWindowSize
+import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.ResponsiveDimens
 
 /**
  * Tab switcher for an editor area's center-panel modes.
@@ -41,10 +35,14 @@ import ui.TextSecondary
  * @param showIcons    False drops the glyphs and keeps the words, which is the *middle* step for a
  *                     wide strip: five labelled tabs do not fit a narrow panel, but the words are worth
  *                     more than the glyphs, so the icons go first and the labels only after them.
- * @param subordinate  Styles the strip as a switch *within* the current mode rather than a switch of
- *                     modes: no container, and the selected item is merely raised instead of accented.
- *                     The Outline/Board canvas switch is the one that needs this — it changes how a
- *                     rule is drawn, not what the centre panel is, and it must not read as a mode tab.
+ * @param subordinate  Marks a switch *within* the current mode (Outline/Board), which lives on the trail
+ *                     (OQ-3). C-04 colours, at the trail's size: `.trail button` (24 min height, padding
+ *                     3 / 5, 12 px) overrides `.tabs button`, except the padding-inline of 7 at ≤ 1350.
+ *                     The mode strip is the area bar's (padding 5 at ≤ 1400).
+ *
+ * C-04: no container, a row of flat C-01 buttons with `TAB_PADDING`; `TextSecondary`, selected `PrimaryBlue`
+ * on `PrimaryGlow` and reported as selected (`aria-pressed`). A tab showing only its glyph has the label as
+ * its tooltip.
  */
 @Composable
 fun <T> ModeTabs(
@@ -58,26 +56,22 @@ fun <T> ModeTabs(
     showIcons: Boolean = true,
     subordinate: Boolean = false,
 ) {
+    val paddingH = tabPaddingH(window = LocalWindowSize.current, subordinate = subordinate)
     Row(
-        modifier = modifier
-            .clip(shape = RoundedCornerShape(size = 6.dp))
-            .background(color = if (subordinate) Color.Transparent else BgElevated)
-            .padding(all = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(space = CanvasDimens.TABS_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         modes.forEach { mode ->
+            val glyph = icon.takeIf { showIcons }
             ModeTab(
-                text = tabText(
-                    mode = mode,
-                    label = label,
-                    icon = icon.takeIf { showIcons },
-                    showLabels = showLabels,
-                ),
+                text = tabText(mode = mode, label = label, icon = glyph, showLabels = showLabels),
                 // The plain name, whatever is drawn: an icon-only tab is otherwise a click target with
                 // no name at all — to a screen reader, and to anything else reading the tree.
                 name = label(mode),
                 selected = mode == current,
+                glyphOnly = glyph != null && !showLabels,
+                paddingH = paddingH,
                 subordinate = subordinate,
                 onClick = { onSelect(mode) },
             )
@@ -85,49 +79,54 @@ fun <T> ModeTabs(
     }
 }
 
-/**
- * One tab.
- *
- * The selected label is [TextOnPrimary], not [TextPrimary]: the accent fill behind it is the same
- * colour in both themes, so a text colour that follows the theme is legible in one and nearly
- * invisible in the other.
- */
+@Suppress("FunctionNaming")
 @Composable
 private fun ModeTab(
     text: String,
     name: String,
     selected: Boolean,
+    glyphOnly: Boolean,
+    paddingH: Dp,
     subordinate: Boolean,
     onClick: () -> Unit,
 ) {
-    val background = when {
-        selected && subordinate -> BgHover
-        selected -> PrimaryBlue
-        subordinate -> Color.Transparent
-        else -> BgHover
+    val tab = @Composable {
+        WorkbenchButton(
+            onClick = onClick,
+            modifier = Modifier.semantics {
+                contentDescription = name
+                this.selected = selected
+            },
+            restColor = TextSecondary,
+            bordered = false,
+            on = selected,
+            paddingH = paddingH,
+            paddingV = if (subordinate) CanvasDimens.TRAIL_BUTTON_PADDING_V else CanvasDimens.TAB_PADDING_V,
+            minHeight = if (subordinate) CanvasDimens.TRAIL_BUTTON_MIN_HEIGHT else ControlDimens.CONTROL_MIN_HEIGHT,
+        ) { color ->
+            // Never wraps (see ButtonLabel): the strip is the fixed part of a header, so it must reach its
+            // width or be given fewer words, never fold.
+            ButtonLabel(
+                text = text,
+                color = color,
+                style = if (subordinate) WorkbenchType.trailButton else WorkbenchType.button,
+            )
+        }
     }
-    val foreground = when {
-        selected && subordinate -> TextPrimary
-        selected -> TextOnPrimary
-        else -> TextSecondary
+    if (glyphOnly) {
+        WithTooltip(text = name, modifier = Modifier) { tab() }
+    } else {
+        tab()
     }
+}
 
-    Text(
-        text = text,
-        style = MaterialTheme.typography.caption,
-        color = foreground,
-        // A tab that wraps is the "Validate rendered one letter per line" bug in a smaller box: the
-        // strip is the fixed part of a header, so it must reach its width or be given fewer words,
-        // never fold.
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier
-            .semantics { contentDescription = name }
-            .clip(shape = RoundedCornerShape(size = 4.dp))
-            .background(color = background)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    )
+private fun tabPaddingH(window: DpSize, subordinate: Boolean): Dp {
+    return when {
+        !subordinate && ResponsiveDimens.isWide(window = window) -> CanvasDimens.AREA_TAB_PADDING_H_WIDE
+        subordinate && ResponsiveDimens.isCompact(window = window) -> CanvasDimens.TAB_PADDING_H_COMPACT
+        subordinate -> CanvasDimens.TRAIL_BUTTON_PADDING_H
+        else -> CanvasDimens.TAB_PADDING_H
+    }
 }
 
 /** What one tab reads, given what the caller supplied and how much room the strip has. */

@@ -69,7 +69,6 @@ internal fun YamlAreaWithDock(
         dock = {
             EditorDock(
                 tabs = yamlDockTabs(
-                    fileName = fileName,
                     yaml = yaml,
                     editorType = editorType,
                     highlight = highlight,
@@ -82,6 +81,7 @@ internal fun YamlAreaWithDock(
                 onSelectTab = { tabId -> dock.selectTab(surface = surface, tabId = tabId) },
                 expanded = expanded,
                 onToggleExpanded = { dock.toggleExpanded(surface = surface) },
+                fileName = if (staleNotice == null) fileName else "$fileName (last valid)",
                 onCopy = { copyToClipboard(text = yaml) },
             )
         },
@@ -92,7 +92,6 @@ internal fun YamlAreaWithDock(
 @Suppress("LongParameterList")
 @Composable
 private fun yamlDockTabs(
-    fileName: String,
     yaml: String,
     editorType: YamlEditorType,
     highlight: IntRange?,
@@ -103,7 +102,7 @@ private fun yamlDockTabs(
 ): List<DockTab> = buildList {
     add(
         element = fileDockTab(
-            title = if (staleNotice == null) fileName else "$fileName (last valid)",
+            title = "Preview",
             text = yaml,
             annotate = { text -> annotateYaml(text = text, editorType = editorType) },
             highlights = highlight

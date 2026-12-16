@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import ruleengine.core.domain.dto.field.FieldType
 import ruleengine.core.domain.dto.field.hasEmptyForm
 import ruleengine.core.domain.dto.field.isNormalizable
@@ -26,6 +25,7 @@ import ui.schema.KnownNormalizers
 import ui.schema.model.EditableField
 import ui.schema.operatorsFor
 import ui.schema.yamlValue
+import ui.theme.dimens.ControlDimens
 import ui.util.Plurals
 
 /**
@@ -57,18 +57,22 @@ fun FieldInspector(
     editable: Boolean = true,
     /** Selects a member, which is how depth stays navigation rather than nesting. */
     onSelectMember: ((String) -> Unit)? = null,
+    /** Ids of the rules reading this field (or its members), entry-wide, for "Show usages". */
+    readers: List<String> = emptyList(),
+    /** Removes the field after the same guard as the canvas row; null hides the button. */
+    onRemove: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier = modifier) {
         // The panel is draggable from 260dp to 720dp, so it cannot be laid out for one width. Switched
         // on the panel's own measurement, never the window's.
-        val wide = maxWidth >= WIDE_FROM
+        val wide = maxWidth >= ControlDimens.INSPECTOR_WIDE_MIN_WIDTH
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(state = rememberScrollState())
-                .padding(horizontal = if (wide) 18.dp else 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+                .padding(horizontal = ControlDimens.PAD, vertical = ControlDimens.COL_GAP),
+            verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
         ) {
             InspectorHeading(title = dottedPath, kind = "Field")
 
@@ -86,7 +90,10 @@ fun FieldInspector(
                 onSelectMember = onSelectMember,
             )
 
-            UsageSection(usages = usages)
+            UsageSection(usages = usages, readers = readers)
+            if (editable && onRemove != null) {
+                InspectorRemoveButton(label = "Remove field", onClick = onRemove)
+            }
         }
     }
 }
@@ -99,7 +106,7 @@ private fun IdentitySection(
     wide: Boolean,
     onFieldChange: (EditableField) -> Unit,
 ) {
-    InspectorGroup(title = "Identity")
+    InspectorGroup(kind = InspectorKind.FIELD, title = "Identity")
     InspectorTextField(
         label = "path",
         value = field.path,
@@ -128,7 +135,7 @@ private fun FormatSection(
     onFieldChange: (EditableField) -> Unit,
 ) {
     if (!field.type.isTemporal) return
-    InspectorGroup(title = "Format")
+    InspectorGroup(kind = InspectorKind.FIELD, title = "Format")
     InspectorTextField(
         label = "pattern",
         value = field.format,
@@ -148,7 +155,7 @@ private fun MissingSection(
     onFieldChange: (EditableField) -> Unit,
 ) {
     if (!field.type.hasEmptyForm) return
-    InspectorGroup(title = "When missing")
+    InspectorGroup(kind = InspectorKind.FIELD, title = "When missing")
     InspectorToggle(
         label = "missing: empty",
         checked = field.missingAsEmpty,
@@ -160,9 +167,9 @@ private fun MissingSection(
 
 @Suppress("FunctionNaming")
 @Composable
-private fun UsageSection(usages: Int?) {
+private fun UsageSection(usages: Int?, readers: List<String>) {
     val count = usages ?: return
-    InspectorGroup(title = "Read by", note = "$count rule${Plurals.suffix(count = count)}")
+    InspectorGroup(kind = InspectorKind.FIELD, title = "Read by", note = "$count rule${Plurals.suffix(count = count)}")
     if (count == 0) {
         InspectorNote(
             text = "No loaded rule reads this field. Allowed — the schema describes the document, not " +
@@ -170,6 +177,7 @@ private fun UsageSection(usages: Int?) {
             warning = true,
         )
     }
+    InspectorUsageList(readers = readers)
 }
 
 @Suppress("FunctionNaming")
@@ -179,7 +187,7 @@ private fun TypeSection(
     editable: Boolean,
     onFieldChange: (EditableField) -> Unit,
 ) {
-    InspectorGroup(title = "Type")
+    InspectorGroup(kind = InspectorKind.FIELD, title = "Type")
     ReasonedChipRow(
         chips = FieldType.entries.map { type ->
             ReasonedChip(value = type.yamlValue, selected = type == field.type)
@@ -213,6 +221,7 @@ private fun NormalizerSection(
     if (!applies && field.normalizers.isEmpty()) return
 
     InspectorGroup(
+        kind = InspectorKind.FIELD,
         title = "Normalizers",
         note = if (applies) "in order" else "not used here",
     )
@@ -251,6 +260,7 @@ private fun OperatorSection(
 ) {
     val allowed = operatorsFor(type = field.type)
     InspectorGroup(
+        kind = InspectorKind.FIELD,
         title = "Operators",
         note = if (allowed.isEmpty()) "none — a structure is navigated, not compared" else "what a rule may ask",
     )
@@ -295,14 +305,14 @@ private fun MemberSection(
 ) {
     if (!field.type.isStructure) return
 
-    InspectorGroup(title = "Members", note = "${field.fields.size}")
+    InspectorGroup(kind = InspectorKind.FIELD, title = "Members", note = "${field.fields.size}")
     if (field.fields.isEmpty()) {
         InspectorNote(text = "No members, so there is nothing to navigate into.", warning = true)
     }
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
+        verticalArrangement = Arrangement.spacedBy(space = ControlDimens.TAG_GAP),
     ) {
         field.fields.forEach { member ->
             InspectorDrillChip(
@@ -365,4 +375,3 @@ private fun normalizerMeaning(id: String): String = when (id) {
 }
 
 /** Above this the label sits beside its control rather than over it. */
-private val WIDE_FROM = 480.dp

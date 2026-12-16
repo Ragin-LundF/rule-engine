@@ -1,0 +1,255 @@
+schema: corpus-shop-v1
+
+# Synthetic test data for CorpusRoundTripTest: a small shop with orders, refunds and per-month totals.
+fields:
+
+  orderCode:
+    type: text
+    normalizers: [trim]
+
+  channel:
+    type: text
+    normalizers: [trim, lowercase]
+
+  note:
+    type: text
+
+  gross:
+    type: decimal
+
+  itemCount:
+    type: integer
+
+  isPriority:
+    type: boolean
+
+  labels:
+    type: string_set
+    normalizers: [lowercase]
+
+  placedOn:
+    type: date
+
+  shippedAt:
+    type: date_time
+
+  dueOn:
+    type: date
+    format: "dd.MM.yyyy"
+
+  customer:
+    type: object
+    fields:
+      tier:
+        type: text
+      country:
+        type: text
+      creditLimit:
+        type: decimal
+      joinedOn:
+        type: date
+
+  orders:
+    type: collection
+    fields:
+      status:
+        type: text
+      gross:
+        type: decimal
+      qty:
+        type: integer
+      paid:
+        type: boolean
+      monthKey:
+        type: text
+      placedOn:
+        type: date
+      origin:
+        type: object
+        fields:
+          hub:
+            type: text
+      items:
+        type: collection
+        fields:
+          sku:
+            type: text
+          price:
+            type: decimal
+
+  refunds:
+    type: collection
+    fields:
+      monthKey:
+        type: text
+      net:
+        type: decimal
+      reason:
+        type: text
+
+  ledger:
+    type: object
+    fields:
+      closedMonths:
+        type: string_set
+      auditedMonths:
+        type: string_set
+      sales:
+        type: object
+        fields:
+          web:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal
+          store:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal
+          phone:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal
+          partner:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal
+          kiosk:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal
+          mail:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal
+          app:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal
+          market:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal
+      takeBacks:
+        type: object
+        fields:
+          web:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  units:
+                    type: integer
+          store:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  units:
+                    type: integer
+          phone:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  units:
+                    type: integer
+          partner:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  units:
+                    type: integer
+          kiosk:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  units:
+                    type: integer
+      costs:
+        type: object
+        fields:
+          ads:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal
+          freight:
+            type: object
+            fields:
+              byMonth:
+                type: collection
+                fields:
+                  monthKey:
+                    type: text
+                  net:
+                    type: decimal

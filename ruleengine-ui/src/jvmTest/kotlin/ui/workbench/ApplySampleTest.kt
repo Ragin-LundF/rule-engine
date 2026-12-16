@@ -168,6 +168,19 @@ class ApplySampleTest {
         assertTrue(actual = state.ruleValue.value.text.contains(other = """rule "b""""))
     }
 
+    /** A file still selected under All files must not add its rules a second time. */
+    @Test
+    fun `All files after opening one file reads each rule once`() {
+        val state = state()
+        state.applySample(descriptor = descriptor, loaded = twoFileSample)
+        state.loadSingleManifestRuleFile(relativePath = "rules/a.rule")
+        state.loadAllRuleFilesForCurrentEntry()
+
+        val ids = state.parsedRuleFilesForCurrentEntryWithOpenBuffer().flatMap { source -> source.rules.map { it.id } }
+
+        assertEquals(expected = listOf("a", "b"), actual = ids)
+    }
+
     // ── unsaved edits survive navigation ──────────────────────────────────────
 
     /**

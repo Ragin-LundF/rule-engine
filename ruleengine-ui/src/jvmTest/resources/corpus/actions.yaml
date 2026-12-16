@@ -1,0 +1,16 @@
+# Synthetic actions for CorpusRoundTripTest.
+actions:
+  mark:
+    argTypes: [string]
+  label:
+    argTypes: [string]
+  score:
+    argTypes: [integer]
+  rate:
+    argTypes: [decimal]
+  pause:
+    argTypes: []
+  reason:
+    argTypes: [variable_string]
+  topics:
+    argTypes: [variable_list]

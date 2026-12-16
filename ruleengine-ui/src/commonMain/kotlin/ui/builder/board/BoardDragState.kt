@@ -38,6 +38,10 @@ class BoardDragState {
     var hovered: DropTarget? by mutableStateOf(value = null)
         private set
 
+    /** What the dragged thing says, drawn at the pointer while it moves. */
+    var label: String by mutableStateOf(value = "")
+        private set
+
     /** Why the current hover would be refused, or null when it would be accepted. */
     var refusal: String? by mutableStateOf(value = null)
         private set
@@ -66,8 +70,9 @@ class BoardDragState {
         targets.remove(key = target)
     }
 
-    fun start(subject: DragSubject, at: Offset) {
+    fun start(subject: DragSubject, at: Offset, label: String = "") {
         dragged = subject
+        this.label = label
         pointer = at
         hovered = null
         refusal = null

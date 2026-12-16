@@ -1,0 +1,55 @@
+# Corpus: filters with `and`, `or` and `not`, edited part by part in the Builder.
+
+rule "c-filter-and" {
+  when
+    count(orders[status == "paid" and gross > 100]) > 0
+    and sum(orders[status == "paid" and qty >= 2].gross) >= 500
+
+  then
+    mark "big-paid"
+}
+
+rule "c-filter-or" {
+  when
+    count(orders[status == "queued" or paid == false]) >= 1
+
+  then
+    set unsettled = count(orders[status == "queued" or paid == false])
+}
+
+rule "c-filter-not" {
+  when
+    count(orders[not status == "paid"]) > 0
+    or count(orders[(status == "queued" or qty > 3) and not paid == true]) > 1
+
+  then
+    mark "needs-follow-up"
+}
+
+rule "c-filter-escapes" {
+  when
+    count(orders[status == "a\"b\\c" ignoreCase and qty > 1]) > 0
+    and count(orders[(status == "queued" or qty > 3) and not (paid == true and gross > 10)]) > 0
+
+  then
+    add sum(orders[status == "paid" and qty > 1].gross) to paidSums
+}
+
+rule "c-filter-nested" {
+  when
+    count(orders[qty == 1 and (gross == 2 or not paid == true)]) > 0
+    and count(orders[not (status == "queued" or status == "held")]) > 0
+    or count(orders[status == "paid" and qty > 1 or status == "queued" and qty > 5]) > 2
+
+  then
+    mark "nested-filter"
+}
+
+rule "c-filter-legacy-parts" {
+  when
+    count(orders[status contains "pa" and qty in [1, 2] or not gross >= 3]) > 0
+    and sum(orders[paid == true and (qty > 1 and gross > 2)].items[price > 1 or sku == "a\"b"].price) > 3
+
+  then
+    mark "legacy-filter"
+}
