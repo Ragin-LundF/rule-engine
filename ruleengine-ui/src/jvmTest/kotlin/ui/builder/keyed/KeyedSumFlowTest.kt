@@ -31,6 +31,7 @@ import ui.editor.rules.sections.BACK
 import ui.theme.BrandColors
 import ui.theme.dimens.DockDimens
 import ui.workbench.workspace.WorkspaceLayout
+import ui.workbench.workspace.openDock
 import ui.workbench.workspace.runOpenedProject
 import ui.workbench.workspace.selectRule
 import ui.workbench.workspace.showMode
@@ -253,6 +254,7 @@ class KeyedSumFlowTest {
     fun `at compact height a long expression caps the dock`() {
         runOpenedProject(manifest = root.resolve("manifest.yaml"), height = COMPACT_HEIGHT) {
             openLeanRule()
+            openDock()
             val dock = dockNode().boundsInWindow.height / density.density
             val cap = COMPACT_HEIGHT * DockDimens.PREVIEW_MAX_FRACTION_SHORT
             assertTrue(actual = dock <= cap, message = "dock $dock dp, cap $cap dp")

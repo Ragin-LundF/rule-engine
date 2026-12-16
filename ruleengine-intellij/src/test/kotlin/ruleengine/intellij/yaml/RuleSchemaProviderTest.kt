@@ -35,7 +35,7 @@ class RuleSchemaProviderTest : BasePlatformTestCase() {
     }
 
     fun testActionArgTypesAreValid() {
-        myFixture.configureByText("actions.yaml", "actions:\n  label:\n    argTypes: [string, variable_list]\n")
+        myFixture.configureByText("actions.yaml", "actions:\n  label:\n    argTypes: [variable_list]\n")
 
         myFixture.checkHighlighting()
     }

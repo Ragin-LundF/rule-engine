@@ -41,6 +41,14 @@ rule's WHEN conditions on the right.
 
 ![Rule builder](docs/assets/ui/rule-builder.png)
 
+The same screen in the light palette:
+
+![Rule builder, light mode](docs/assets/ui/rule-builder-light.png)
+
+The board canvas, every rule in run order with this rule's conditions and outcomes below:
+
+![Rule board](docs/assets/ui/rule-board.png)
+
 The same rules in the code view — plain `.rule` text, syntax highlighted. The whole editor comes in a
 dark and a light palette, switched with the ☀ / ☾ button in the top bar:
 
@@ -175,8 +183,57 @@ The code view offers the same names through autocompletion, plus the `set` keywo
 The rule inspector lists what the selected rule publishes, and the test panel shows the value each
 variable actually took for the input you ran.
 
-Only `extract` clauses are still code-only; a rule using one — in either branch — opens read-only in
-the builder with an explanation.
+### What the builder writes back (canonical layout)
+
+The builder regenerates the rule block on every visual edit, so the first visual edit can change how the
+rule is *written* — never what it *means* (the parsed rule stays equal). The file is rewritten in one
+canonical layout:
+
+- `set` / `add` statements come before the actions of a branch, because the engine applies assignments
+  first and the rule's syntax tree keeps them in separate lists.
+- Mixed `and` / `or` conditions get explicit parentheses.
+- Word-form comparison operators and older aliases are shown and written as their symbols (`>`, `>=`, `<`, `<=`, `!=`).
+- `#` comments inside a rule block move to comment lines directly above the block, in source order.
+
+Text you only look at, or edit in Code, is not rewritten.
+
+### Code-only parts and read-only rules
+
+A value the builder cannot edit — an unusual operand, a filter, a list — is kept **exactly as written** and
+shown as a **code-only chip**: coloured as code, tagged *Code only*, with the reason for screen readers. The
+rest of the rule stays editable. Selecting the chip opens its text under the row; edit it in place and it is
+re-parsed when you commit. Text that does not parse is refused and the old text stays. An `extract` prefix is
+carried across unchanged and is edited in Code.
+
+A rule whose text does not parse at all opens **read-only** in the builder: it shows the rule's full text with
+the reason and nothing is regenerated, so nothing is lost. Fix it in Code; the Checks tab shows where.
+
+### Long expressions
+
+A row such as `sumByKey(…)` with many sources can run long. The builder reads its shape and folds only what
+is proven to repeat; each source can be selected, its detail edited (path, filter, missing policy), added or
+removed, with the other sources kept byte for byte. *Copy full path*, *Copy expression* and *Show in Code →* are
+in the source detail, and the generated text shown in the dock marks the part you selected. Drag the
+Inspector's left edge wider when a deep expression needs the room.
+
+### History
+
+Every jump — to another rule, file, area, entry, or a check — is recorded as a **snapshot** of where you were
+(area, rule, row), up to 100 places per direction. **Alt+←** and **Alt+→** (and the ‹ › buttons in the
+application bar) walk back and forward by restoring a snapshot; history never holds the current selection
+itself. Clicking a row, switching a tab, moving the caret or typing does not record a step. Opening,
+creating or loading a sample over a project clears the history.
+
+### Colour, toasts and narrow panels
+
+- **Accents.** Cards and sections carry a thin coloured rail at their start edge that says what kind they are —
+  WHEN blue, THEN green, ELSE neutral, NOT EXISTS orange, fields cyan, actions purple. The kind is also always
+  a label or tag, never colour alone (see `.plan/ui-redesign/accents.md`).
+- **Toasts.** A refused gesture or command (a blocked move, "Nothing to copy", an unreadable sample) shows a
+  warning or error toast and keeps the reason in the status bar. The toast is marked as a live region, but
+  Compose Desktop does not announce live regions yet, so a screen reader does not read it aloud.
+- **Narrow Inspector.** In the narrow side Inspector the condition editor stacks its fields at full width, so
+  no label is cut. A field hint wraps to two lines and then ends in "…", with the full text on mouse-over.
 
 ### The else branch in the builder
 

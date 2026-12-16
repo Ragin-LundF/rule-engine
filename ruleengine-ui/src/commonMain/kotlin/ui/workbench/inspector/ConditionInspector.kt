@@ -8,12 +8,12 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import ui.TextSecondary
 import ui.builder.OperandText
 import ui.builder.OperatorOptions
 import ui.builder.model.BuilderConditionNode
 import ui.components.SectionTitle
+import ui.theme.dimens.PanelDimens
 
 /**
  * Inspector for a single selected condition row.
@@ -25,8 +25,8 @@ fun ConditionInspector(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.padding(PanelDimens.SPACE_12),
+        verticalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_8),
     ) {
         SectionTitle(text = "CONDITION")
         Text(

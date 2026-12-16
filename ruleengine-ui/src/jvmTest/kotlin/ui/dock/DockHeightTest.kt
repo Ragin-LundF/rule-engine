@@ -144,6 +144,32 @@ class DockHeightTest {
     }
 
     @Test
+    fun `a short window starts every dock collapsed and one click opens it`() {
+        val (controller, _, _) = controllerWith(height = DockPersistence.DEFAULT_HEIGHT)
+
+        assertTrue(
+            actual = DockSurface.entries.none { surface ->
+                controller.isExpanded(surface = surface, windowIsShort = true)
+            },
+        )
+
+        controller.toggleExpanded(surface = DockSurface.RULES, windowIsShort = true)
+
+        assertTrue(actual = controller.isExpanded(surface = DockSurface.RULES, windowIsShort = true))
+    }
+
+    @Test
+    fun `a choice made by the user beats the short-window default`() {
+        val (controller, _, _) = controllerWith(height = DockPersistence.DEFAULT_HEIGHT)
+
+        controller.setExpanded(surface = DockSurface.RULES, value = true)
+        controller.setExpanded(surface = DockSurface.SCHEMA, value = false)
+
+        assertTrue(actual = controller.isExpanded(surface = DockSurface.RULES, windowIsShort = true))
+        assertFalse(actual = controller.isExpanded(surface = DockSurface.SCHEMA, windowIsShort = true))
+    }
+
+    @Test
     fun `toggling one surface records it and leaves the others alone`() {
         val (controller, _, recorder) = controllerWith(height = DockPersistence.DEFAULT_HEIGHT)
 

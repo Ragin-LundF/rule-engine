@@ -98,7 +98,7 @@ class DocScreenshotsTest {
     }
 
     /**
-     * The code view again, in the light palette, so the docs can show both.
+     * The builder and the code view again, in the light palette, so the docs can show both.
      *
      * [ThemeController] is set directly rather than by clicking the top bar's ☀ button, because that
      * button also persists the choice — a screenshot run would leave the developer's own editor in
@@ -106,10 +106,13 @@ class DocScreenshotsTest {
      */
     @OptIn(ExperimentalTestApi::class)
     private fun DesktopComposeUiTest.captureLightMode() {
-        onNodeWithContentDescription(label = "Code").performClick()
+        onNodeWithContentDescription(label = "Visual").performClick()
         waitForIdle()
         ThemeController.isDark = false
         try {
+            waitForIdle()
+            capture(name = "rule-builder-light")
+            onNodeWithContentDescription(label = "Code").performClick()
             waitForIdle()
             capture(name = "code-view-light")
         } finally {

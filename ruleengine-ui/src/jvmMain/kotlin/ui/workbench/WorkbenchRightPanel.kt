@@ -17,6 +17,7 @@ import ui.tester.RuleTestController
 import ui.tester.RuleTestPanel
 import ui.tester.model.TestInputState
 import ui.workbench.inspector.InspectorPanel
+import ui.workbench.inspector.LocalOpenRule
 import ui.workbench.model.InspectorItem
 import ui.workbench.model.UiDiagnostic
 import ui.workbench.model.catalog.CatalogField
@@ -68,13 +69,15 @@ internal fun WorkbenchRightPanel(
     onOpenCode: () -> Unit,
     /** Where the rule Inspector's "Edit in Visual" goes. */
     onEditInVisual: (ruleId: String) -> Unit,
+    /** Where a rule named under "Show usages" opens. */
+    onOpenRule: (ruleId: String) -> Unit,
 ) {
     val codeSupport = rememberCodeSupport(state = state, onOpenCode = onOpenCode)
     RightPanelWithTabs(
         tab = tab,
         onTabChange = onTabChange,
         inspectorContent = {
-            CompositionLocalProvider(LocalCodeSupport provides codeSupport) {
+            CompositionLocalProvider(LocalCodeSupport provides codeSupport, LocalOpenRule provides onOpenRule) {
                 InspectorPanel(
                     selectedItem = selectedInspectorItem,
                     fields = catalogFields,

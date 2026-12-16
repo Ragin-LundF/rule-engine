@@ -9,8 +9,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import ui.TextSecondary
+import ui.theme.dimens.PanelDimens
 
 fun Modifier.drawTopLine(w: Dp, color: Color): Modifier = this.drawWithContent {
     drawContent()
@@ -28,6 +28,6 @@ fun SectionHeader(title: String) {
         text = title.uppercase(),
         style = MaterialTheme.typography.subtitle1,
         color = TextSecondary,
-        modifier = Modifier.padding(bottom = 6.dp),
+        modifier = Modifier.padding(bottom = PanelDimens.SPACE_6),
     )
 }

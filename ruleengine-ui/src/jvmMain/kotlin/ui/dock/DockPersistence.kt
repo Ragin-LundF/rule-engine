@@ -20,7 +20,9 @@ import java.util.prefs.Preferences
  */
 object DockPersistence {
     private const val HEIGHT_KEY = "dockHeight"
-    private const val EXPANDED_PREFIX = "dockExpanded."
+    // A new key: values under the old "dockExpanded." were also written by tab clicks and older builds, and
+    // read as the user's choice they would keep the short-window default (Q-646) from ever showing.
+    private const val EXPANDED_PREFIX = "dockOpen."
     private val prefs: Preferences = Preferences.userRoot().node("rule-engine-ui")
 
     fun loadHeight(): Float = prefs.getFloat(HEIGHT_KEY, DEFAULT_HEIGHT).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
@@ -29,8 +31,11 @@ object DockPersistence {
         prefs.putFloat(HEIGHT_KEY, height.coerceIn(MIN_HEIGHT, MAX_HEIGHT))
     }
 
-    fun loadExpanded(surface: DockSurface): Boolean =
-        prefs.getBoolean(EXPANDED_PREFIX + surface.name, surface.openByDefault)
+    /** Null when the user never opened or closed this dock, so the default can still depend on the window. */
+    fun loadExpanded(surface: DockSurface): Boolean? {
+        val key = EXPANDED_PREFIX + surface.name
+        return if (prefs.get(key, null) == null) null else prefs.getBoolean(key, false)
+    }
 
     fun saveExpanded(surface: DockSurface, expanded: Boolean) {
         prefs.putBoolean(EXPANDED_PREFIX + surface.name, expanded)

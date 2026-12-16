@@ -11,10 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import ui.theme.PanelType
 import ui.theme.ThemeController
 import ui.theme.WorkbenchType
+import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.SurfaceDimens
 
 // ── Modern dark-blue palette ─────────────────────────────────────────────────
 // Every token is a getter over the current theme's snapshot-state palette
@@ -133,8 +135,8 @@ internal fun workbenchTypography(): Typography {
         subtitle1 = WorkbenchType.button.copy(color = TextPrimary),
         subtitle2 = TextStyle(
             fontWeight = FontWeight.Medium,
-            fontSize   = 12.sp,
-            letterSpacing = 0.25.sp,
+            fontSize   = PanelType.SUBTITLE_SIZE,
+            letterSpacing = PanelType.SUBTITLE_LETTER_SPACING,
             color = TextSecondary,
         ),
         body1 = WorkbenchType.body.copy(color = TextPrimary),
@@ -146,7 +148,7 @@ internal fun workbenchTypography(): Typography {
 }
 
 internal val workbenchShapes = Shapes(
-    small = RoundedCornerShape(size = 7.dp),
-    medium = RoundedCornerShape(size = 10.dp),
-    large = RoundedCornerShape(size = 14.dp),
+    small = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS),
+    medium = RoundedCornerShape(size = CanvasDimens.BOX_RADIUS),
+    large = RoundedCornerShape(size = SurfaceDimens.DIALOG_RADIUS),
 )

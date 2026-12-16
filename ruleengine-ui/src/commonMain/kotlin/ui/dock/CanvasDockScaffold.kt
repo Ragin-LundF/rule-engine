@@ -18,9 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import ui.theme.LocalWindowSize
 import ui.theme.dimens.DockDimens
+import ui.theme.dimens.PanelDimens
 import ui.theme.dimens.ResponsiveDimens
 
 /**
@@ -65,7 +65,7 @@ fun CanvasDockScaffold(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // The preview's own height: the bar and its border are on top of it.
         val ceiling = (maxHeight - MIN_CANVAS_HEIGHT - DockDimens.COLLAPSED_HEIGHT)
-            .coerceAtLeast(minimumValue = 0.dp)
+            .coerceAtLeast(minimumValue = PanelDimens.SPACE_0)
             .coerceAtMost(maximumValue = cap)
         val requested = dockHeight.coerceAtMost(maximumValue = ceiling)
 
@@ -115,4 +115,4 @@ private const val GRIP_TOOLTIP = "Drag or press Up / Down to resize · double-cl
  *
  * Below this the canvas stops being the work and the dock stops being reference material.
  */
-internal val MIN_CANVAS_HEIGHT: Dp = 170.dp
+internal val MIN_CANVAS_HEIGHT: Dp = PanelDimens.MIN_CANVAS_HEIGHT

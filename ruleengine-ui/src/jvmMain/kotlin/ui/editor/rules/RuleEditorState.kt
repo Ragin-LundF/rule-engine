@@ -220,7 +220,11 @@ class RuleEditorState(
      * written only through `DockController`.
      */
     val dockExpanded: SnapshotStateMap<DockSurface, Boolean> = mutableStateMapOf<DockSurface, Boolean>()
-        .apply { DockSurface.entries.forEach { surface -> put(surface, DockPersistence.loadExpanded(surface)) } }
+        .apply {
+            DockSurface.entries.forEach { surface ->
+                DockPersistence.loadExpanded(surface)?.let { stored -> put(surface, stored) }
+            }
+        }
 
     /** Which dock tab each area is showing. Within-session only, unlike the open state. */
     val dockTab: SnapshotStateMap<DockSurface, String> = mutableStateMapOf()

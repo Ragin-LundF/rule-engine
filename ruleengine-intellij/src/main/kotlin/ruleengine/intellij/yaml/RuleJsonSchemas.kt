@@ -1,6 +1,7 @@
 package ruleengine.intellij.yaml
 
 import ruleengine.core.domain.OperatorNames
+import ruleengine.core.domain.dto.action.ActionDefinition
 import ruleengine.core.normalizer.NormalizerRegistry
 import ruleengine.intellij.yaml.model.RuleYamlKind
 
@@ -94,7 +95,7 @@ object RuleJsonSchemas {
                   "additionalProperties": {
                     "type": "object",
                     "additionalProperties": false,
-                    "properties": { "argTypes": { "type": "array", "items": { "enum": ${jsonArray(ARG_TYPES)} } } }
+                    "properties": { "argTypes": { "type": "array", "maxItems": ${ActionDefinition.MAX_ARGUMENTS}, "items": { "enum": ${jsonArray(ARG_TYPES)} } } }
                   }
                 }
               }

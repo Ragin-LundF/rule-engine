@@ -9,15 +9,18 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
+import ui.editor.rules.sections.BACK
 import ui.workbench.workspace.runLoanSample
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** T9.3: the Field and Action inspectors' "Show usages" and danger Remove (C-34) on the shipped Loan sample. */
@@ -74,6 +77,43 @@ class DeclarationInspectorFlowTest {
     }
 
     @Test
+    fun `a rule named under Show usages opens, and Back returns to the field in the Inspector`() {
+        runLoanSample {
+            selectFieldRow(name = "creditScore")
+            onNodeWithText(text = "Show usages").performScrollTo().performClick()
+            waitForIdle()
+
+            onNodeWithContentDescription(label = "Open rule price-prime").performScrollTo().performClick()
+            waitForIdle()
+
+            onAllNodesWithText(text = "Remove field").assertCountEquals(expectedSize = 0)
+            onNodeWithContentDescription(label = BACK).performClick()
+            waitForIdle()
+
+            onNodeWithText(text = "Remove field").assertExists()
+            onNodeWithText(text = "Show usages").assertExists()
+        }
+    }
+
+    @Test
+    fun `a rule named under an action's Show usages opens, and Back returns to the action`() {
+        runLoanSample {
+            selectActionRow(name = "requireDocument")
+            onNodeWithText(text = "Show usages").performScrollTo().performClick()
+            waitForIdle()
+
+            onNodeWithContentDescription(label = "Open rule thin-collateral").performScrollTo().performClick()
+            waitForIdle()
+
+            onAllNodesWithText(text = "Remove action").assertCountEquals(expectedSize = 0)
+            onNodeWithContentDescription(label = BACK).performClick()
+            waitForIdle()
+
+            onNodeWithText(text = "Remove action").assertExists()
+        }
+    }
+
+    @Test
     fun `an action two rules emit is refused its removal from the Inspector and lists both rules`() {
         runLoanSample {
             selectActionRow(name = "requireDocument")
@@ -104,6 +144,28 @@ class DeclarationInspectorFlowTest {
 
             onAllNodesWithText(text = "Remove action").assertCountEquals(expectedSize = 0)
             assertTrue(actual = !hasNode(text = "Not removed"))
+        }
+    }
+
+    @Test
+    fun `an action's Inspector offers a first argument only while the list is empty`() {
+        runLoanSample {
+            onNodeWithText(text = "Actions").performClick()
+            waitForIdle()
+            onNodeWithText(text = "+ action").performClick()
+            waitForIdle()
+
+            assertTrue(actual = hasNode(text = "arg 1"))
+            assertFalse(actual = hasNode(text = "+ integer"))
+            assertTrue(actual = hasNode(text = "The rule language allows at most one argument per action."))
+
+            onAllNodesWithText(text = "×").onLast().performScrollTo().performClick()
+            waitForIdle()
+            onNodeWithText(text = "+ integer").performScrollTo().performClick()
+            waitForIdle()
+
+            assertTrue(actual = hasNode(text = "arg 1"))
+            assertFalse(actual = hasNode(text = "+ decimal"))
         }
     }
 

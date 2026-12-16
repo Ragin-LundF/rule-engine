@@ -21,7 +21,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import ui.AccentGreen
 import ui.AccentOrange
 import ui.AccentRed
@@ -33,6 +32,7 @@ import ui.dock.model.DockBadge
 import ui.dock.model.DockBadgeKind
 import ui.schema.IssueLevel
 import ui.schema.SchemaIssue
+import ui.theme.dimens.PanelDimens
 
 /**
  * The dock's Checks tab: every verdict, and the row each one is about.
@@ -69,13 +69,16 @@ internal fun CheckList(
                 text = text,
                 style = MaterialTheme.typography.caption,
                 color = AccentOrange,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = PanelDimens.SPACE_12, vertical = PanelDimens.SPACE_6),
             )
         }
         if (ordered.isEmpty()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(
+                    horizontal = PanelDimens.SPACE_12,
+                    vertical = PanelDimens.SPACE_8,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_8),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LevelTag(level = null)
@@ -100,12 +103,12 @@ private fun CheckRow(issue: SchemaIssue, onSelect: (() -> Unit)?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 4.dp))
+            .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_4))
             .background(color = Color.Transparent)
             .then(other = if (onSelect == null) Modifier else Modifier.clickable(onClick = onSelect))
-            .padding(horizontal = 12.dp, vertical = 5.dp),
+            .padding(horizontal = PanelDimens.SPACE_12, vertical = PanelDimens.SPACE_5),
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_8),
     ) {
         LevelTag(level = issue.level)
         Column(modifier = Modifier.weight(weight = 1f)) {
@@ -130,9 +133,9 @@ private fun CheckRow(issue: SchemaIssue, onSelect: (() -> Unit)?) {
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier
-                    .clip(shape = RoundedCornerShape(size = 4.dp))
+                    .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_4))
                     .background(color = BgHover)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .padding(horizontal = PanelDimens.SPACE_6, vertical = PanelDimens.SPACE_2),
             )
         }
     }
@@ -158,7 +161,7 @@ private fun LevelTag(level: IssueLevel?) {
             .width(width = LEVEL_WIDTH)
             .clip(shape = RoundedCornerShape(percent = 50))
             .background(color = colour.copy(alpha = TAG_ALPHA))
-            .padding(horizontal = 6.dp, vertical = 1.dp),
+            .padding(horizontal = PanelDimens.SPACE_6, vertical = PanelDimens.SPACE_1),
     )
 }
 
@@ -177,5 +180,5 @@ internal fun countBadge(count: Int): DockBadge {
     return DockBadge(text = count.toString(), kind = if (count > 0) DockBadgeKind.WARNING else DockBadgeKind.OK)
 }
 
-private val LEVEL_WIDTH = 52.dp
+private val LEVEL_WIDTH = PanelDimens.CHECK_LEVEL_WIDTH
 private const val TAG_ALPHA: Float = 0.16f

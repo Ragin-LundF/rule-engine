@@ -52,7 +52,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ruleengine.core.analysis.VariableUsage
 import ruleengine.dsl.parser.Parser
@@ -81,6 +80,8 @@ import ui.theme.LocalWindowSize
 import ui.theme.ThemeController
 import ui.theme.WorkbenchType
 import ui.theme.dimens.CanvasDimens
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 import ui.workbench.diagram.DiagramModeHost
 import ui.workbench.diagram.exportDiagramPng
 import ui.workbench.diagram.rememberDiagramData
@@ -207,8 +208,12 @@ fun ColumnScope.MainEditorContentSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .clip(shape = RoundedCornerShape(size = 6.dp))
-                .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 6.dp)),
+                .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_6))
+                .border(
+                    width = ControlDimens.BORDER,
+                    color = BorderColor,
+                    shape = RoundedCornerShape(size = PanelDimens.RADIUS_6),
+                ),
         ) {
             // Pass the capture layer down so recording happens on the
             // full-height content column, not on this clipped viewport box.
@@ -240,8 +245,8 @@ fun ColumnScope.MainEditorContentSection(
             )
             Text(text = AUTOCOMPLETE_HINT, style = WorkbenchType.small, color = TextMuted)
         }
-        val lineNumberWidthDp = 48.dp
-        val editorPaddingDp = 14.dp
+        val lineNumberWidthDp = PanelDimens.EDITOR_LINE_NUMBER_WIDTH
+        val editorPaddingDp = PanelDimens.SPACE_14
         if (findOpen) {
             val starts = remember(ruleValue.text, findQuery) {
                 CodeEditing.matchStarts(text = ruleValue.text, query = findQuery)
@@ -290,12 +295,12 @@ fun ColumnScope.MainEditorContentSection(
                 .fillMaxWidth()
                 .weight(weight = 1f, fill = false)
                 .height(height = editorHeight)
-                .clip(shape = RoundedCornerShape(size = 6.dp))
+                .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_6))
                 .background(color = Bg)
                 .border(
-                    width = 1.dp,
+                    width = ControlDimens.BORDER,
                     color = if (editorFocused) PrimaryBlue else BorderColor,
-                    shape = RoundedCornerShape(size = 6.dp),
+                    shape = RoundedCornerShape(size = PanelDimens.RADIUS_6),
                 ),
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
@@ -305,7 +310,7 @@ fun ColumnScope.MainEditorContentSection(
                         .width(lineNumberWidthDp)
                         .fillMaxHeight()
                         .background(color = ui.BgSurface)
-                        .drawTopLine(w = 0.dp, color = BorderColor),
+                        .drawTopLine(w = PanelDimens.SPACE_0, color = BorderColor),
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize().drawBehind {
@@ -324,7 +329,7 @@ fun ColumnScope.MainEditorContentSection(
                     )
                 }
                 // Gutter separator
-                Box(Modifier.width(1.dp).fillMaxHeight().background(BorderColor))
+                Box(Modifier.width(ControlDimens.BORDER).fillMaxHeight().background(BorderColor))
 
                 // ── Scrollable text area ───────────────────────────────
                 Column(
@@ -377,7 +382,7 @@ fun ColumnScope.MainEditorContentSection(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 200.dp)
+                            .defaultMinSize(minHeight = PanelDimens.EDITOR_MIN_HEIGHT)
                             .padding(all = editorPaddingDp)
                             .focusRequester(focusRequester = editorFocus)
                             .onFocusChanged { focus -> editorFocused = focus.isFocused }
@@ -487,7 +492,7 @@ fun ColumnScope.MainEditorContentSection(
                     text = "# Write your rules here…\nrule \"example\" {\n" +
                             "    when field > value\n    then action \"result\"\n}",
                     modifier = Modifier.padding(
-                        start = lineNumberWidthDp + 1.dp + editorPaddingDp,
+                        start = lineNumberWidthDp + ControlDimens.BORDER + editorPaddingDp,
                         top = editorPaddingDp,
                     ),
                     style = WorkbenchType.mono.copy(color = TextMuted),
@@ -498,7 +503,7 @@ fun ColumnScope.MainEditorContentSection(
             if (showAutoComplete && filteredSuggestions.isNotEmpty()) {
                 val density = LocalDensity.current
                 val xPos = with(receiver = density) {
-                    lineNumberWidthDp + 1.dp + editorPaddingDp + cursorRect.left.toDp()
+                    lineNumberWidthDp + ControlDimens.BORDER + editorPaddingDp + cursorRect.left.toDp()
                 }
                 val yPos = with(receiver = density) {
                     editorPaddingDp + (cursorRect.bottom - editorScrollState.value).toDp()

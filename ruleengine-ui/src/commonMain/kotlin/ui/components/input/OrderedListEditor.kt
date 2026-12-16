@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import ui.BgElevated
 import ui.BorderColor
 import ui.PrimaryBlue
@@ -30,23 +29,20 @@ import ui.TextMuted
 import ui.TextPrimary
 import ui.TextSecondary
 import ui.components.input.model.OrderedListOption
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 
 /**
  * A list whose **order is part of its meaning**, edited as an order.
  *
- * Two things in the schema format are ordered lists, and both were rendered as unordered chip rows —
- * which is not a smaller version of this control, it is a different type:
+ * A field's `normalizers` is a **chain**, and was rendered as an unordered chip row — which is not a
+ * smaller version of this control, it is a different type. `NormalizerRegistry.applyAll` runs it left to
+ * right and its own documentation gives the counter-example: `trim` then `lowercase` is not the same
+ * chain as the other way round once `collapse_whitespace` is between them. Ticking chips left the order
+ * as whatever order the boxes happened to be clicked, invisible and unsettable.
  *
- * - a field's `normalizers` is a **chain**. `NormalizerRegistry.applyAll` runs it left to right and its
- *   own documentation gives the counter-example: `trim` then `lowercase` is not the same chain as the
- *   other way round once `collapse_whitespace` is between them. Ticking chips left the order as
- *   whatever order the boxes happened to be clicked, invisible and unsettable.
- * - an action's `argTypes` is a **positional parameter list**. `Validator` checks the argument count and
- *   then the type at each index, so `audit(string, integer)` and `audit(integer, string)` are different
- *   declarations — and `audit(string, string)` was unreachable entirely, because a chip is either on or
- *   off.
- *
- * Hence [allowDuplicates]: a chain may not repeat a step, a parameter list may.
+ * Hence [allowDuplicates] is off by default: a chain may not repeat a step. An action's `argTypes` uses
+ * [maxItems] = 1, because the rule language takes at most one argument per action.
  *
  * Narrow panels move the row's controls to a second line rather than squeezing the value — the panel
  * this lives in is draggable from 260dp to 720dp, so neither end can be the only one that works.
@@ -64,6 +60,8 @@ fun OrderedListEditor(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     allowDuplicates: Boolean = false,
+    /** Hides the add chips once the list holds this many items. */
+    maxItems: Int = Int.MAX_VALUE,
     /** What each position is called — "1", "2" … by default; an argument list says "arg 1". */
     positionLabel: (index: Int) -> String = { index -> (index + 1).toString() },
     /**
@@ -79,7 +77,7 @@ fun OrderedListEditor(
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val stacked = maxWidth < STACK_BELOW
 
-        Column(verticalArrangement = Arrangement.spacedBy(space = 6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_6)) {
             if (items.isEmpty()) {
                 Text(text = emptyText, style = MaterialTheme.typography.caption, color = TextSecondary)
             }
@@ -102,11 +100,11 @@ fun OrderedListEditor(
             }
 
             val addable = if (allowDuplicates) options else options.filter { it.value !in items }
-            if (addable.isNotEmpty() && enabled) {
+            if (addable.isNotEmpty() && enabled && items.size < maxItems) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(space = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_4),
+                    verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_4),
                 ) {
                     addable.forEach { option ->
                         AddChip(label = option.value, onClick = { onAdd(option.value) })
@@ -137,16 +135,20 @@ private fun OrderedRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 8.dp))
+            .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_8))
             .background(color = BgElevated)
-            .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 8.dp))
-            .padding(horizontal = 9.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+            .border(
+                width = ControlDimens.BORDER,
+                color = BorderColor,
+                shape = RoundedCornerShape(size = PanelDimens.RADIUS_8),
+            )
+            .padding(horizontal = PanelDimens.SPACE_9, vertical = PanelDimens.SPACE_7),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_4),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_8),
         ) {
             PositionBadge(text = position)
             Column(modifier = Modifier.weight(weight = 1f)) {
@@ -204,7 +206,7 @@ private fun RowControls(
     onDown: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(space = 2.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_2)) {
         IconAction(glyph = "↑", enabled = enabled && canMoveUp, onClick = onUp)
         IconAction(glyph = "↓", enabled = enabled && canMoveDown, onClick = onDown)
         IconAction(glyph = "×", enabled = enabled, onClick = onRemove)
@@ -221,7 +223,7 @@ private fun PositionBadge(text: String) {
         modifier = Modifier
             .clip(shape = RoundedCornerShape(percent = 50))
             .background(color = PrimaryBlue.copy(alpha = BADGE_ALPHA))
-            .padding(horizontal = 6.dp, vertical = 1.dp),
+            .padding(horizontal = PanelDimens.SPACE_6, vertical = PanelDimens.SPACE_1),
     )
 }
 
@@ -241,9 +243,9 @@ private fun IconAction(glyph: String, enabled: Boolean, onClick: () -> Unit) {
         color = if (enabled) TextSecondary else TextMuted.copy(alpha = DISABLED_ALPHA),
         modifier = Modifier
             .size(size = TOUCH_TARGET)
-            .clip(shape = RoundedCornerShape(size = 4.dp))
+            .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_4))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(all = 4.dp),
+            .padding(all = PanelDimens.SPACE_4),
     )
 }
 
@@ -259,19 +261,19 @@ private fun AddChip(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .clip(shape = RoundedCornerShape(percent = 50))
             .border(
-                width = 1.dp,
+                width = ControlDimens.BORDER,
                 color = PrimaryBlue.copy(alpha = BORDER_ALPHA),
                 shape = RoundedCornerShape(percent = 50),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = PanelDimens.SPACE_8, vertical = PanelDimens.SPACE_3),
     )
 }
 
 /** Below this the controls take their own line rather than squeezing the value beside them. */
-private val STACK_BELOW: Dp = 260.dp
+private val STACK_BELOW: Dp = PanelDimens.ORDERED_LIST_STACK_BELOW
 
-private val TOUCH_TARGET: Dp = 22.dp
+private val TOUCH_TARGET: Dp = PanelDimens.ORDERED_LIST_TOUCH_TARGET
 private const val BADGE_ALPHA: Float = 0.18f
 private const val BORDER_ALPHA: Float = 0.45f
 private const val DISABLED_ALPHA: Float = 0.5f

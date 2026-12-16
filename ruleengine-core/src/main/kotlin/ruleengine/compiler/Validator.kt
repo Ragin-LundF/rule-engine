@@ -2,6 +2,7 @@ package ruleengine.compiler
 
 import ruleengine.compiler.operators.DateOperator
 import ruleengine.compiler.operators.OperatorUtils
+import ruleengine.compiler.support.ActionArgumentMessages
 import ruleengine.compiler.support.ComparisonDateLiteralValidation
 import ruleengine.compiler.support.FieldPathMessages
 import ruleengine.compiler.support.LiteralValidation
@@ -643,7 +644,7 @@ object Validator {
             if (def.argTypes.size != a.arguments.size) {
                 diagnostics += ValidationDiagnostic(
                     severity = Severity.ERROR,
-                    message = "Action '${a.name}' expects ${def.argTypes.size} arguments but got ${a.arguments.size}"
+                    message = ActionArgumentMessages.countMismatch(action = a, definition = def)
                 )
                 continue
             }

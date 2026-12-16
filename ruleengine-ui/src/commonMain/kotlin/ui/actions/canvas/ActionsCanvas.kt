@@ -42,9 +42,9 @@ import ui.workbench.unparsableRefusal
  * The action schema as an outline: one line per action, written as the call a rule makes.
  *
  * `decision(string)` rather than a name beside a row of tick-boxes, because the signature is the thing:
- * `argTypes` declares **how many** arguments and **the type of each, in order**, and a set of chips can
- * say neither. Reading the declaration the way a rule writes it is what makes an arity mismatch visible
- * before the rule is written rather than after it fails to compile.
+ * `argTypes` declares **whether** the action takes an argument (at most one) and **its type**, and a set
+ * of chips can say neither. Reading the declaration the way a rule writes it is what makes an arity
+ * mismatch visible before the rule is written rather than after it fails to compile.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
@@ -76,7 +76,7 @@ fun ActionsCanvas(
             }
             CanvasHeading(
                 title = "Available actions",
-                summary = "Calls a rule can emit, with arguments in positional order.",
+                summary = "Calls a rule can emit, each with at most one argument.",
             )
             if (editable) {
                 TinyButton(

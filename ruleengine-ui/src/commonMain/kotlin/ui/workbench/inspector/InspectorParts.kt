@@ -20,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -38,6 +40,7 @@ import ui.components.SecondaryButton
 import ui.components.TinyButton
 import ui.components.icons.WorkbenchIcons
 import ui.components.input.FieldLabel
+import ui.components.style.focusRing
 import ui.theme.WorkbenchType
 import ui.theme.dimens.CanvasDimens
 import ui.theme.dimens.ControlDimens
@@ -264,11 +267,20 @@ internal fun InspectorUsageList(readers: List<String>) {
     var shown by remember(readers) { mutableStateOf(value = false) }
     SecondaryButton(text = if (shown) "Hide usages" else "Show usages", onClick = { shown = !shown }, flat = true)
     if (shown) {
+        val openRule = LocalOpenRule.current
         readers.forEach { rule ->
             Text(
                 text = rule,
                 style = MaterialTheme.typography.body2.copy(fontFamily = FontFamily.Monospace),
-                color = TextPrimary,
+                color = if (openRule == null) TextPrimary else PrimaryBlue,
+                modifier = if (openRule == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        .focusRing(shape = RoundedCornerShape(size = ControlDimens.CONTROL_RADIUS))
+                        .semantics { contentDescription = "Open rule $rule" }
+                        .clickable(role = Role.Button, onClick = { openRule(rule) })
+                },
             )
         }
     }

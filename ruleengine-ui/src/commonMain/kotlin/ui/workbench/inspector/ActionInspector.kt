@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import ruleengine.core.domain.dto.action.ActionDefinition
 import ui.actions.KnownActionArgTypes
 import ui.actions.model.EditableAction
 import ui.components.input.OrderedListEditor
@@ -19,19 +20,9 @@ import ui.util.Plurals
 /**
  * The editing surface for one declared action.
  *
- * The fix here is a type error in the old editor, not a layout preference. `argTypes` is a **positional
- * parameter list**: `Validator` checks `def.argTypes.size` against the argument count and then matches
- * the type at each index. The table rendered it as a row of toggle chips over a `List<String>`, adding
- * and removing by value — a *set*. Three consequences, all reachable:
- *
- * - `audit(string, integer)` and `audit(integer, string)` are different declarations, and a chip row
- *   cannot tell them apart or produce one on purpose;
- * - `audit(string, string)` was **unreachable**, because a chip is either on or off;
- * - the order was whatever order the chips happened to be clicked, and unticking then re-ticking one
- *   silently rewrote the signature.
- *
- * So the arguments are an [OrderedListEditor] with `allowDuplicates`, and the signature is echoed above
- * it as the call a rule actually writes.
+ * The rule language takes at most one argument per action (`ThenBlockParser` reads one optional
+ * literal), so the argument list offers no second argument: the loader would refuse the schema. The
+ * signature is echoed above it as the call a rule actually writes.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
@@ -114,7 +105,7 @@ private fun ActionArguments(
     InspectorGroup(
         kind = InspectorKind.ACTION,
         title = "Arguments",
-        note = if (action.argTypes.isEmpty()) "none" else "positional",
+        note = if (action.argTypes.isEmpty()) "none" else "one",
     )
     OrderedListEditor(
         items = action.argTypes,
@@ -128,13 +119,11 @@ private fun ActionArguments(
         onAdd = { value -> onActionChange(action.copy(argTypes = action.argTypes + value)) },
         emptyText = "No argument. A rule writes just ${action.name.ifBlank { "the name" }}.",
         enabled = editable,
-        // A parameter list may repeat a type; a normalizer chain may not.
-        allowDuplicates = true,
+        maxItems = ActionDefinition.MAX_ARGUMENTS,
         positionLabel = { index -> "arg ${index + 1}" },
     )
     InspectorNote(
-        text = "The order is the declaration: audit(string, integer) is not audit(integer, string), " +
-            "and two arguments of the same type are allowed.",
+        text = "The rule language allows at most one argument per action.",
     )
 }
 
@@ -143,13 +132,6 @@ private fun ActionArguments(
 private fun ActionSpelling(action: EditableAction) {
     InspectorGroup(kind = InspectorKind.ACTION, title = "How a rule writes it")
     InspectorEcho(text = "then " + spellCall(action = action))
-    if (action.argTypes.size > 1) {
-        InspectorNote(
-            text = "The Builder fills in one argument, so a rule emitting this has to be written in " +
-                "the Code view.",
-            warning = true,
-        )
-    }
 }
 
 @Suppress("FunctionNaming")
@@ -167,7 +149,7 @@ private fun ActionUsage(usages: Int?, emitters: List<String>) {
     InspectorUsageList(readers = emitters)
 }
 
-/** The call as a reader recognises it: `audit(string, integer)`. */
+/** The call as a reader recognises it: `audit(string)`. */
 private fun signatureOf(action: EditableAction): String =
     action.name.ifBlank { "…" } + "(" + action.argTypes.joinToString(separator = ", ") + ")"
 

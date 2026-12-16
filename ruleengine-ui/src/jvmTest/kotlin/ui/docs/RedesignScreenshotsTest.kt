@@ -65,6 +65,7 @@ import ui.workbench.workspace.COMPLEX_SAMPLE_NAME
 import ui.workbench.workspace.WorkspaceLayout
 import ui.workbench.workspace.loadSample
 import ui.workbench.workspace.openComplexCondition
+import ui.workbench.workspace.openDock
 import ui.workbench.workspace.selectComplexRule
 import java.io.File
 import javax.imageio.ImageIO
@@ -99,6 +100,7 @@ class RedesignScreenshotsTest {
         // C-24: the dock with its active line and mark, long lines wrapped.
         Scenario(name = "rules-dock-wrapped") {
             openComplexCondition()
+            openDock()
             onNodeWithText(text = "Wrap off").performClick()
             waitForIdle()
         },

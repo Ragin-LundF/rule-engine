@@ -23,11 +23,7 @@ object ActionSchemaLoader {
             val content = FileInputSupport.readBoundedText(path = path, kind = "action schema")
             parseSchema(content = content)
         }.map { raw ->
-            val actions = raw.actions.mapValues { (name, def) ->
-                val types = def.argTypes.map { parseArgType(s = it) }
-                ActionDefinition(name = name, argTypes = types)
-            }
-            ActionSchema(actions = actions)
+            toSchema(raw = raw)
         }.getOrElse { ex ->
             throw SchemaLoadException(path = path, details = ex.message ?: "unknown error")
         }
@@ -37,12 +33,7 @@ object ActionSchemaLoader {
     fun loadFromReader(reader: java.io.Reader): ActionSchema {
         val content = reader.use { it.readText() }
         return runCatching {
-            val raw = parseSchema(content = content)
-            val actions = raw.actions.mapValues { (name, def) ->
-                val types = def.argTypes.map { parseArgType(s = it) }
-                ActionDefinition(name = name, argTypes = types)
-            }
-            ActionSchema(actions = actions)
+            toSchema(raw = parseSchema(content = content))
         }.getOrElse { ex ->
             throw SchemaLoadException(path = Path.of("actions-schema"), details = ex.message ?: "unknown error")
         }
@@ -50,6 +41,13 @@ object ActionSchemaLoader {
 
     fun loadFromString(content: String): ActionSchema {
         return loadFromReader(StringReader(content))
+    }
+
+    private fun toSchema(raw: RawActionSchema): ActionSchema {
+        val actions = raw.actions.mapValues { (name, def) ->
+            ActionDefinition(name = name, argTypes = def.argTypes.map { parseArgType(s = it) })
+        }
+        return ActionSchema(actions = actions)
     }
 
     private fun parseSchema(content: String): RawActionSchema {

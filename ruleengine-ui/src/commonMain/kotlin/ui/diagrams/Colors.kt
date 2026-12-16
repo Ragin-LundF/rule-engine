@@ -1,9 +1,9 @@
 package ui.diagrams
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import ui.diagrams.model.DiagramPalette
 import ui.theme.ThemeController
+import ui.theme.dimens.PanelDimens
 
 // ── Colours used only in the diagram ─────────────────────────────────────────
 // Getters over the active palette so the diagrams follow the app's light/dark theme.
@@ -38,4 +38,4 @@ internal val LabelActionName: Color get() = palette.labelActionName
 internal val LabelArg: Color get() = palette.labelArg
 internal val TextDesc: Color get() = palette.textDesc
 
-internal val ConnectorW = 1.5.dp
+internal val ConnectorW = PanelDimens.CONNECTOR_STROKE

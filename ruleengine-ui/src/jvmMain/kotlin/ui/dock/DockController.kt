@@ -34,15 +34,18 @@ class DockController(
     val heightDp: Float
         get() = height.value
 
-    fun isExpanded(surface: DockSurface): Boolean = expanded[surface] ?: surface.openByDefault
+    /** The user's own choice wins; otherwise the default, which a short window closes. */
+    fun isExpanded(surface: DockSurface, windowIsShort: Boolean = false): Boolean {
+        return expanded[surface] ?: (surface.openByDefault && !windowIsShort)
+    }
 
     fun setExpanded(surface: DockSurface, value: Boolean) {
         expanded[surface] = value
         saveExpanded(surface, value)
     }
 
-    fun toggleExpanded(surface: DockSurface) {
-        setExpanded(surface = surface, value = !isExpanded(surface = surface))
+    fun toggleExpanded(surface: DockSurface, windowIsShort: Boolean = false) {
+        setExpanded(surface = surface, value = !isExpanded(surface = surface, windowIsShort = windowIsShort))
     }
 
     fun selectedTab(surface: DockSurface): String = tab[surface] ?: DockSurface.FILE_TAB_ID

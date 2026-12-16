@@ -6,7 +6,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -17,6 +16,7 @@ import ui.settings.SettingsController
 import ui.settings.SettingsPersistence
 import ui.theme.ThemeController
 import ui.theme.ThemePersistence
+import ui.theme.dimens.PanelDimens
 import ui.theme.dimens.ShellDimens
 import java.awt.Dimension
 
@@ -29,7 +29,9 @@ fun main() = application {
 
     val saveController = remember { AppSaveController() }
     val historyController = remember { AppHistoryController() }
-    val windowState = rememberWindowState(size = DpSize(1440.dp, 900.dp))
+    val windowState = rememberWindowState(
+        size = DpSize(PanelDimens.DEFAULT_WINDOW_WIDTH, PanelDimens.DEFAULT_WINDOW_HEIGHT),
+    )
 
     Window(
         // Routed through the editor so unsaved work gets the same save/discard/cancel question that

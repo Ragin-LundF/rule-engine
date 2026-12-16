@@ -49,6 +49,9 @@ import ui.findRuleBlockRange
 import ui.tester.RuleTestController
 import ui.tester.TestCenterPanel
 import ui.tester.model.TestInputState
+import ui.theme.LocalWindowSize
+import ui.theme.dimens.PanelDimens
+import ui.theme.dimens.ResponsiveDimens
 import ui.workbench.CenterEditorPanel
 import ui.workbench.RuleWorkspaceSlots
 import ui.workbench.history.WorkbenchNavigator
@@ -281,7 +284,8 @@ private fun RulesDockFrame(
     dock: DockController,
     canvas: @Composable () -> Unit,
 ) {
-    val expanded = dock.isExpanded(surface = DockSurface.RULES)
+    val windowIsShort = ResponsiveDimens.isShort(window = LocalWindowSize.current)
+    val expanded = dock.isExpanded(surface = DockSurface.RULES, windowIsShort = windowIsShort)
     CanvasDockScaffold(
         expanded = expanded,
         dockHeight = dock.heightDp.dp,
@@ -331,7 +335,7 @@ private fun RulesDock(
         selectedTabId = dock.selectedTab(surface = DockSurface.RULES),
         onSelectTab = { tabId -> dock.selectTab(surface = DockSurface.RULES, tabId = tabId) },
         expanded = expanded,
-        onToggleExpanded = { dock.toggleExpanded(surface = DockSurface.RULES) },
+        onToggleExpanded = { dock.setExpanded(surface = DockSurface.RULES, value = !expanded) },
         fileName = fileName,
         onCopy = { copyToClipboard(text = state.ruleValue.value.text) },
     )
@@ -421,8 +425,8 @@ private fun DockProblemList(problems: List<String>) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(state = rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(space = 6.dp),
+            .padding(horizontal = PanelDimens.SPACE_12, vertical = PanelDimens.SPACE_8),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_6),
     ) {
         if (problems.isEmpty()) {
             Text(text = "No problems in this file.", style = MaterialTheme.typography.caption, color = TextSecondary)

@@ -51,6 +51,11 @@ class DimensTokensTest {
     }
 
     @Test
+    fun `panel tokens keep the values of the older screens`() {
+        assertTokens(holder = PanelDimens, expected = panelTable)
+    }
+
+    @Test
     fun `breakpoints match the token table`() {
         assertTokens(holder = ResponsiveDimens, expected = responsiveTable)
     }
@@ -493,6 +498,49 @@ class DimensTokensTest {
         "SHORT_SUMMARY_MARGIN_TOP" to 2f,
         "SHORT_SUMMARY_MARGIN_BOTTOM" to 10f,
         "SHORT_COL_GAP" to 5f,
+    )
+
+    private val panelTable = mapOf(
+        "SPACE_0" to 0f,
+        "SPACE_1" to 1f,
+        "SPACE_2" to 2f,
+        "SPACE_3" to 3f,
+        "SPACE_4" to 4f,
+        "SPACE_5" to 5f,
+        "SPACE_6" to 6f,
+        "SPACE_7" to 7f,
+        "SPACE_8" to 8f,
+        "SPACE_9" to 9f,
+        "SPACE_10" to 10f,
+        "SPACE_12" to 12f,
+        "SPACE_14" to 14f,
+        "SPACE_15" to 15f,
+        "SPACE_16" to 16f,
+        "SPACE_20" to 20f,
+        "SPACE_48" to 48f,
+        "RADIUS_3" to 3f,
+        "RADIUS_4" to 4f,
+        "RADIUS_6" to 6f,
+        "RADIUS_8" to 8f,
+        "RADIUS_12" to 12f,
+        "HAIRLINE" to 0.5f,
+        "CONNECTOR_STROKE" to 1.5f,
+        "DIAGNOSTICS_LIST_HEIGHT" to 160f,
+        "DIAGNOSTICS_DETAIL_HEIGHT" to 130f,
+        "DIAGNOSTIC_ACTION_HEIGHT" to 24f,
+        "DIAGNOSTIC_DOT" to 7f,
+        "DIAGNOSTIC_DETAIL_INDENT" to 15f,
+        "DROPDOWN_WIDTH" to 260f,
+        "DROPDOWN_ELEVATION" to 8f,
+        "ORDERED_LIST_STACK_BELOW" to 260f,
+        "ORDERED_LIST_TOUCH_TARGET" to 22f,
+        "MIN_CANVAS_HEIGHT" to 170f,
+        "CHECK_LEVEL_WIDTH" to 52f,
+        "COLLAPSED_PANEL_WIDTH" to 56f,
+        "DEFAULT_WINDOW_WIDTH" to 1440f,
+        "DEFAULT_WINDOW_HEIGHT" to 900f,
+        "EDITOR_LINE_NUMBER_WIDTH" to 48f,
+        "EDITOR_MIN_HEIGHT" to 200f,
     )
 
     private val surfaceTable = mapOf(

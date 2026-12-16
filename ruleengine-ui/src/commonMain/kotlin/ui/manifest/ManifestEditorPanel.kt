@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import ui.TextSecondary
 import ui.components.SectionTitle
@@ -27,6 +26,7 @@ import ui.editor.YamlEditorPane
 import ui.manifest.canvas.ManifestCanvas
 import ui.manifest.model.ManifestEditorState
 import ui.manifest.model.ManifestRuleFileModel
+import ui.theme.dimens.PanelDimens
 import ui.workbench.model.mode.ManifestMode
 
 /**
@@ -111,8 +111,8 @@ fun ManifestEditorPanel(
     }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxSize().padding(PanelDimens.SPACE_16),
+        verticalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_12),
     ) {
         when (mode) {
             ManifestMode.BUILDER -> BuilderModeBody(
@@ -172,7 +172,7 @@ private fun BuilderModeBody(
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(space = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_8),
     ) {
         ManifestCanvas(
             state = state,
@@ -191,7 +191,7 @@ private fun BuilderModeBody(
             onOpenRuleFile = onOpenRuleFile,
             onOpenRule = onOpenRule,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(space = 6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_6)) {
             ToolbarButton(label = "+ Add entry", onClick = onAddEntry)
             if (state.entries.size > 1 && activeEntryId != null) {
                 ToolbarButton(label = "Remove entry…", onClick = { onRemoveEntry(activeEntryId) })
@@ -249,7 +249,7 @@ private fun YamlManifestEditor(
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(PanelDimens.SPACE_8),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

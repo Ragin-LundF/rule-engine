@@ -57,6 +57,7 @@ import ui.settings.SettingsScreen
 import ui.tester.RuleTestController
 import ui.theme.ThemeController
 import ui.theme.ThemePersistence
+import ui.theme.dimens.PanelDimens
 import ui.theme.dimens.ResponsiveDimens
 import ui.theme.dimens.ShellDimens
 import ui.theme.dimens.SurfaceDimens
@@ -765,6 +766,8 @@ internal fun RuleEditorScreen(
                             workbenchViewModel.dispatch(action = WorkbenchAction.SelectRuleMode(mode = RuleMode.CODE))
                         },
                         onEditInVisual = navigator::openRuleInBuilder,
+                        // The usage lists carry rule ids only, so the rule is looked for in the open buffer.
+                        onOpenRule = { ruleId -> navigator.openRule(relativePath = null, ruleId = ruleId) },
                     )
                 },
             )
@@ -928,7 +931,7 @@ private fun rightPanelResizeOf(
 }
 
 /** The icon strip's width when the right panel is closed — wide enough for its vertical tab labels. */
-private val COLLAPSED_PANEL_WIDTH = 56.dp
+private val COLLAPSED_PANEL_WIDTH = PanelDimens.COLLAPSED_PANEL_WIDTH
 
 /** A sample has no session; its manifest is shown anyway, and a change to it is refused with the reason. */
 private fun manifestShownInInspector(workspace: ProjectWorkspace, state: RuleEditorState): ManifestEditorState {

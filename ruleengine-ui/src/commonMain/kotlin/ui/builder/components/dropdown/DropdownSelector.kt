@@ -109,8 +109,7 @@ fun DropdownSelector(
 internal const val UNKNOWN_MARKER: String = "⚠"
 
 /**
- * The option list shared by [DropdownSelector] and [PathSegmentPill], so both mark an off-list value
- * the same way and neither can drop it.
+ * The option list of [DropdownSelector]: it marks an off-list value and never drops it.
  */
 @Composable
 internal fun OptionMenu(

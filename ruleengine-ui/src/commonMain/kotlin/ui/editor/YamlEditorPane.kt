@@ -14,8 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import ui.TextMuted
+import ui.theme.dimens.PanelDimens
 
 /** Shown under every code editor, because the completion popup no longer appears on its own. */
 const val AUTOCOMPLETE_HINT = "Ctrl + Space for autocomplete"
@@ -55,7 +55,7 @@ fun YamlEditorPane(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(space = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_4),
     ) {
         editor(
             value,

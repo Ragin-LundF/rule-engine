@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import ruleengine.core.analysis.FieldUsage
 import ruleengine.core.domain.dto.field.FieldSchema
 import ruleengine.dsl.ast.rule.RuleAst
@@ -31,6 +30,7 @@ import ui.diagrams.render.flow.FlowPaths
 import ui.diagrams.render.flow.FlowSelection
 import ui.diagrams.render.flow.MapIntro
 import ui.diagrams.render.flow.flowNode
+import ui.theme.dimens.PanelDimens
 import ui.util.Plurals
 
 /**
@@ -62,7 +62,7 @@ internal fun FieldFlowDiagram(
     var selected by remember(model) { mutableStateOf<String?>(value = null) }
 
     if (model.rules.isEmpty()) {
-        Box(modifier = Modifier.fillMaxWidth().padding(all = 48.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxWidth().padding(all = EMPTY_PADDING), contentAlignment = Alignment.Center) {
             DiagramPlaceholderContent(
                 headline = "No rules to trace to fields",
                 hint = "Open a rule file, or pick \"All files\" to see the whole entry",
@@ -84,7 +84,7 @@ internal fun FieldFlowDiagram(
     )
     val visibleRules = model.rules.filter { rule -> lit == null || FlowModel.ruleId(id = rule.id) in lit }
 
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space = 10.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space = ROW_GAP)) {
         MapIntro(
             selectedLabel = selected?.let { id -> labelOf(id = id, clusters = clusters) },
             onClear = { selected = null },
@@ -316,3 +316,6 @@ internal fun buildFlowModel(rules: List<RuleAst>, schema: FieldSchema?, scope: S
         valuesByFamily = valuesByFamily,
     )
 }
+
+private val EMPTY_PADDING = PanelDimens.SPACE_48
+private val ROW_GAP = PanelDimens.SPACE_10

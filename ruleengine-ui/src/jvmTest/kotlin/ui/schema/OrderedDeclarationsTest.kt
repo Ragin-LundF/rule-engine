@@ -3,6 +3,7 @@ package ui.schema
 import ruleengine.core.domain.dto.field.FieldType
 import ruleengine.schema.ActionSchemaLoader
 import ruleengine.schema.FieldSchemaLoader
+import ui.actions.ActionIssues
 import ui.actions.ActionSchemaYamlBridge
 import ui.actions.model.ActionEditorState
 import ui.actions.model.EditableAction
@@ -10,21 +11,22 @@ import ui.schema.model.EditableField
 import ui.schema.model.SchemaEditorState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * The two lists whose order is part of their meaning, and which the visual editor used to render as
- * unordered sets of tick-boxes.
+ * The declarations the visual editor used to render as
+ * unordered sets of tick-boxes: an action's argument list and a field's normalizer chain.
  *
  * These are the correctness half of the visual-editor rework: not "the chips looked wrong" but "the
- * control could not express what the file means, and two legal declarations were unreachable". Every
+ * control could not express what the file means". Every
  * assertion below goes through the real bridge and the real loader, so the round trip is the subject
  * rather than the editor model on its own.
  */
 class OrderedDeclarationsTest {
 
-    // ── an action's argTypes: a positional parameter list ─────────────────────
+    // ── an action's argTypes: none or one ─────────────────────────────────
 
     private fun actionsYaml(vararg argTypes: String): String = ActionSchemaYamlBridge.toYaml(
         state = ActionEditorState(actions = listOf(EditableAction(name = "audit", argTypes = argTypes.toList()))),
@@ -38,38 +40,20 @@ class OrderedDeclarationsTest {
             .map { type -> type.name.lowercase() }
 
     @Test
-    fun `argument order survives the round trip`() {
-        val yaml = actionsYaml("string", "integer")
+    fun `one argument survives the round trip`() {
+        val yaml = actionsYaml("integer")
 
-        assertEquals(expected = listOf("string", "integer"), actual = loadedArgTypes(yaml = yaml))
+        assertEquals(expected = listOf("integer"), actual = loadedArgTypes(yaml = yaml))
     }
 
-    /**
-     * The case a chip row cannot express at all: the same declaration with the arguments the other way
-     * round is a *different* declaration, and `Validator` checks the type at each index.
-     */
+    /** The schema still loads, so the editor can show the action and its issue instead of going read-only. */
     @Test
-    fun `reversing the arguments is a different declaration`() {
-        val forwards = actionsYaml("string", "integer")
-        val backwards = actionsYaml("integer", "string")
+    fun `two arguments load into the editable state and are reported as an action issue`() {
+        val state = ActionSchemaYamlBridge.fromYaml(yaml = actionsYaml("string", "integer"))
 
-        assertNotEquals(illegal = forwards, actual = backwards)
-        assertEquals(expected = listOf("string", "integer"), actual = loadedArgTypes(yaml = forwards))
-        assertEquals(expected = listOf("integer", "string"), actual = loadedArgTypes(yaml = backwards))
-    }
-
-    /** Unreachable before: a chip is either on or off, so it could not be ticked twice. */
-    @Test
-    fun `two arguments of the same type are expressible`() {
-        val yaml = actionsYaml("string", "string")
-
-        assertEquals(expected = listOf("string", "string"), actual = loadedArgTypes(yaml = yaml))
-        assertEquals(
-            expected = 2,
-            actual = ActionSchemaLoader.loadFromString(content = yaml)
-                .actions.getValue(key = "audit").argTypes.size,
-            message = "arity is what Validator checks first, and a set of one loses it",
-        )
+        assertFalse(actual = state.isReadOnly)
+        assertEquals(expected = listOf("string", "integer"), actual = state.actions.single().argTypes)
+        assertEquals(expected = IssueLevel.ERROR, actual = ActionIssues.of(state = state).single().level)
     }
 
     @Test

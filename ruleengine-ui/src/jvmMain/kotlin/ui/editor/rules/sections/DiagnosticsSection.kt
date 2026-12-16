@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import ruleengine.core.errors.Severity
 import ruleengine.core.errors.ValidationDiagnostic
 import ui.BgElevated
@@ -38,6 +37,8 @@ import ui.diagnostics.model.QuickFix
 import ui.editor.rules.RuleEditorState
 import ui.editor.rules.model.RuleValidationOutcome
 import ui.editor.rules.validateOpenEntry
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 import ui.util.Plurals
 
 /** Diagnostics section: displays validation errors and warnings below the editor panels. */
@@ -65,19 +66,19 @@ fun DiagnosticsSection(state: RuleEditorState) {
         }
     }
 
-    Spacer(modifier = Modifier.height(height = 12.dp))
+    Spacer(modifier = Modifier.height(height = PanelDimens.SPACE_12))
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape = RoundedCornerShape(size = 12.dp))
+            .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_12))
             .background(color = BgElevated)
             .border(
-                width = 1.dp,
+                width = ControlDimens.BORDER,
                 color = BorderColor,
-                shape = RoundedCornerShape(size = 12.dp),
+                shape = RoundedCornerShape(size = PanelDimens.RADIUS_12),
             )
-            .padding(all = 14.dp),
+            .padding(all = PanelDimens.SPACE_14),
     ) {
         DiagnosticsHeader(
             expanded = expanded,
@@ -90,7 +91,7 @@ fun DiagnosticsSection(state: RuleEditorState) {
             return@Column
         }
 
-        Spacer(modifier = Modifier.height(height = 10.dp))
+        Spacer(modifier = Modifier.height(height = PanelDimens.SPACE_10))
 
         // Diagnostics panel
         DiagnosticsPanel(
@@ -162,7 +163,7 @@ private fun DiagnosticsHeader(
             .fillMaxWidth()
             .clickable(onClick = onToggle),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_8),
     ) {
         Text(
             text = if (expanded) "▼" else "▶",

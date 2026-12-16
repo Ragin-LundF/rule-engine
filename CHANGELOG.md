@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workflow is unchanged (`publish`, then `jreleaserDeploy`).
 
 ### Fixed
+- **An action declaring more than one argument type is reported.** The rule language takes at most one
+  argument per action, so such an action could never be used. The schema still loads; the `Validator`
+  reports the action ("Action 'x' declares 2 argument types, but the rule language allows at most 1
+  argument per action"), the editor's action checks show it as an error, the action Inspector offers only
+  one argument, and the IntelliJ plugin's JSON schema limits `argTypes` to one item.
+  `ActionDefinition.MAX_ARGUMENTS` holds the limit.
 - **A field read only through its alias counts as read.** `FieldUsage.fieldsOf(rule, schema, scope)` resolves
   names as the compiler does (aliases, flat dotted fields, filter names against the collection's members and
   then the document) and reports a scoped entry's member reads under their collection. The editor no longer

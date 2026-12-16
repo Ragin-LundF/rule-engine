@@ -7,8 +7,11 @@ import ruleengine.core.domain.dto.field.FieldDefinition
 import ruleengine.core.domain.dto.field.FieldId
 import ruleengine.core.domain.dto.field.FieldSchema
 import ruleengine.core.domain.dto.field.FieldType
+import ruleengine.core.errors.Severity
 import ruleengine.dsl.parser.Parser
+import ruleengine.schema.ActionSchemaLoader
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -97,5 +100,41 @@ class ActionValidationTest {
         val result = Validator.validate(asts = asts, schema = schema, actions = DefaultActionSchema.basic)
         assertFalse(actual = result.isValid)
     }
-}
 
+    @Test
+    fun `an action schema loaded with two argument types is reported as such`() {
+        val txt = """
+            rule "r" {
+              when
+                purpose contains "miete"
+              then
+                audit "x"
+            }
+        """.trimIndent()
+        val actions = ActionSchemaLoader.loadFromString(
+            content = "actions:\n  audit:\n    argTypes: [string, integer]",
+        )
+        val schema = FieldSchema(
+            name = "t",
+            fields = mapOf(
+                FieldId(value = "purpose") to FieldDefinition(
+                    id = FieldId(value = "purpose"),
+                    type = FieldType.TEXT,
+                    normalizers = listOf(NormalizerId(value = "trim")),
+                    operators = setOf(OperatorId(value = "contains"))
+                )
+            )
+        )
+
+        val result = Validator.validate(asts = Parser(input = txt).parseRules(), schema = schema, actions = actions)
+
+        assertFalse(actual = result.isValid)
+        assertEquals(
+            expected = listOf(
+                "Action 'audit' declares 2 argument types, but the rule language allows at most 1 " +
+                    "argument per action",
+            ),
+            actual = result.diagnostics.filter { it.severity == Severity.ERROR }.map { it.message },
+        )
+    }
+}

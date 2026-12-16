@@ -5,6 +5,7 @@ import androidx.compose.material.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -98,15 +99,15 @@ internal fun DesktopComposeUiTest.openComplexCondition() {
 
 /** The real editor with [COMPLEX_SAMPLE_NAME] loaded (it opens in Code), from a clean in-memory preferences store. */
 @OptIn(ExperimentalTestApi::class)
-internal fun runLoanSample(block: DesktopComposeUiTest.() -> Unit) {
-    runSample(name = COMPLEX_SAMPLE_NAME, block = block)
+internal fun runLoanSample(height: Int = SAMPLE_HEIGHT, block: DesktopComposeUiTest.() -> Unit) {
+    runSample(name = COMPLEX_SAMPLE_NAME, height = height, block = block)
 }
 
 /** The real editor with the sample [name] loaded (it opens in Code), from a clean in-memory preferences store. */
 @OptIn(ExperimentalTestApi::class)
-internal fun runSample(name: String, block: DesktopComposeUiTest.() -> Unit) {
+internal fun runSample(name: String, height: Int = SAMPLE_HEIGHT, block: DesktopComposeUiTest.() -> Unit) {
     InMemoryPreferencesFactory.resetUserRoot()
-    runDesktopComposeUiTest(width = SAMPLE_WIDTH, height = SAMPLE_HEIGHT) {
+    runDesktopComposeUiTest(width = SAMPLE_WIDTH, height = height) {
         setContent {
             AppTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
@@ -159,6 +160,16 @@ internal fun runOpenedProject(
         block()
     }
     InMemoryPreferencesFactory.resetUserRoot()
+}
+
+/** Opens the bottom dock if it is collapsed: a short window starts it collapsed (Q-646). */
+@OptIn(ExperimentalTestApi::class)
+internal fun DesktopComposeUiTest.openDock() {
+    val toggle = onNodeWithContentDescription(label = "Toggle dock")
+    if (toggle.fetchSemanticsNode().config[SemanticsProperties.ToggleableState] == ToggleableState.Off) {
+        toggle.performClick()
+        waitForIdle()
+    }
 }
 
 /** Opens [rule] of the loaded sample in the navigator of the current mode. */

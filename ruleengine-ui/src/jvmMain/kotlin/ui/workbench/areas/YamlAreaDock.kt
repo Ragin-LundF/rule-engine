@@ -19,6 +19,8 @@ import ui.dock.model.DockBadgeKind
 import ui.dock.model.DockSurface
 import ui.dock.model.DockTab
 import ui.schema.SchemaIssue
+import ui.theme.LocalWindowSize
+import ui.theme.dimens.ResponsiveDimens
 import ui.yaml.annotateYaml
 import ui.yaml.model.YamlEditorType
 
@@ -53,7 +55,8 @@ internal fun YamlAreaWithDock(
     usagesContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val expanded = dock.isExpanded(surface = surface)
+    val windowIsShort = ResponsiveDimens.isShort(window = LocalWindowSize.current)
+    val expanded = dock.isExpanded(surface = surface, windowIsShort = windowIsShort)
     CanvasDockScaffold(
         expanded = expanded,
         dockHeight = dock.heightDp.dp,
@@ -80,7 +83,7 @@ internal fun YamlAreaWithDock(
                 selectedTabId = dock.selectedTab(surface = surface),
                 onSelectTab = { tabId -> dock.selectTab(surface = surface, tabId = tabId) },
                 expanded = expanded,
-                onToggleExpanded = { dock.toggleExpanded(surface = surface) },
+                onToggleExpanded = { dock.toggleExpanded(surface = surface, windowIsShort = windowIsShort) },
                 fileName = if (staleNotice == null) fileName else "$fileName (last valid)",
                 onCopy = { copyToClipboard(text = yaml) },
             )

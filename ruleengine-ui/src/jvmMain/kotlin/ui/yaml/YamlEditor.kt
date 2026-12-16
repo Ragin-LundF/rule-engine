@@ -31,8 +31,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ui.Bg
 import ui.BorderColor
 import ui.PrimaryBlue
@@ -42,7 +40,10 @@ import ui.autocompletion.AutoCompleteDropdown
 import ui.autocompletion.model.CompletionItem
 import ui.editor.CodeEditing
 import ui.settings.SettingsController
+import ui.theme.PanelType
 import ui.theme.ThemeController
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 import ui.util.Words
 import ui.yaml.model.YamlCursorContext
 import ui.yaml.model.YamlEditorType
@@ -139,10 +140,10 @@ fun YamlEditor(
     // static text, and there is nothing to tell you it can be typed into.
     Box(
         modifier = modifier
-            .clip(shape = RoundedCornerShape(size = 6.dp))
+            .clip(shape = EDITOR_SHAPE)
             .background(color = Bg)
-            .border(width = 1.dp, color = BorderColor, shape = RoundedCornerShape(size = 6.dp))
-            .padding(all = 10.dp),
+            .border(width = ControlDimens.BORDER, color = BorderColor, shape = EDITOR_SHAPE)
+            .padding(all = PanelDimens.SPACE_10),
     ) {
         YamlTextField(
             highlightedValue = highlightedValue,
@@ -160,7 +161,7 @@ fun YamlEditor(
                 text = placeholder,
                 style = TextStyle(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
+                    fontSize = PanelType.YAML_TEXT,
                     color = TextMuted,
                 ),
             )
@@ -237,9 +238,9 @@ private fun YamlTextField(
             },
         textStyle = TextStyle(
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            fontSize = PanelType.YAML_TEXT,
             color = TextPrimary,
-            lineHeight = 17.sp,
+            lineHeight = PanelType.YAML_LINE_HEIGHT,
         ),
         cursorBrush = SolidColor(PrimaryBlue),
     )
@@ -387,3 +388,5 @@ private fun handleIndentKey(
 
     else -> false
 }
+
+private val EDITOR_SHAPE = RoundedCornerShape(size = PanelDimens.RADIUS_6)

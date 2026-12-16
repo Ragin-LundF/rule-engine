@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import ui.BgElevated
 import ui.BorderColor
 import ui.PrimaryBlue
@@ -31,6 +30,7 @@ import ui.TextSecondary
 import ui.components.TinyButton
 import ui.components.rotateVertically
 import ui.theme.BrandColors
+import ui.theme.PanelType
 import ui.theme.dimens.CanvasDimens
 import ui.theme.dimens.ControlDimens
 import ui.workbench.model.mode.RightPanelTab
@@ -139,7 +139,7 @@ private fun CollapsedRightPanelStrip(
         )
         Text(
             text = "INSPECTOR · SIMULATE",
-            style = MaterialTheme.typography.caption.copy(letterSpacing = 1.5.sp),
+            style = MaterialTheme.typography.caption.copy(letterSpacing = PanelType.TAB_HEADER_LETTER_SPACING),
             color = TextSecondary,
             maxLines = 1,
             softWrap = false,

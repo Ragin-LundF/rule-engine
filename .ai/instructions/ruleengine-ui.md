@@ -49,10 +49,11 @@ Each feature package (`ui.builder`, `ui.tester`, `ui.project`, `ui.workbench`, `
 - **Fatal Errors:** Unrecoverable errors (e.g., failed schema loading) should be caught at the platform level and displayed via a standard "Error Dialog" component.
 
 ## UI design system
-- Colours and typography are defined in `commonMain`: `ui.Theme` (named colours, Material theme),
-  `ui.theme.BrandColors` (fixed brand colours) and `ui.theme.WorkbenchType` (text styles).
-- Use named colour constants from the theme (e.g., `PrimaryBlue`, `AccentOrange`, `TextSecondary`).
-- Do not use hardcoded `Color(0x...)` literals.
+- Colours, sizes and type are tokens in `ui/theme` (`AppPalette` via `LightPalette` / `DarkPalette`,
+  `dimens`, `BrandColors`, `WorkbenchType`); `ui.Theme` only holds the named colour getters on top of them. The
+  values and their meaning are in `.plan/ui-redesign/design-tokens.md`.
+- **Redesigned composables use tokens only.** No `Color(0x...)`, no raw `dp`/`sp` literals — take a named colour
+  (`PrimaryBlue`, `AccentOrange`, `TextSecondary`, …) or a `dimens` constant. A new value becomes a token first.
 - Screen-reader state: the Compose Desktop accessibility bridge never reads `stateDescription` or
   `liveRegion`. For an on/off control use `toggleableState` or `selected`; otherwise put the state into
   the content description after the visible label (`"Inspector"` → toggleable; `"rules/a.rule, 4 rules,
@@ -88,6 +89,10 @@ Each feature package (`ui.builder`, `ui.tester`, `ui.project`, `ui.workbench`, `
     - A new clause inside a rule block must round-trip through **both** `ui/builder/RuleAstToBuilderMapper.kt`
       and `ui/builder/BuilderToRuleDsl.kt`. The Builder replaces the whole rule text on every edit, so
       anything the mapper drops is deleted from the file.
+    - A new construct (a function, node type, operator, clause) gets a **corpus case** in
+      `ruleengine-ui/src/jvmTest/resources/corpus/`; `CorpusCompletenessTest` fails until it has one.
+    - What the Builder cannot show is a `BuilderOperand.Raw` (**F1**) — kept as written and edited as code —
+      never `null` and never a locked rule. Only text that does not parse locks a rule.
     - A new **path segment** (`take` / `takeLast` / `sortBy` are all one) needs: a
       `BuilderPathDecoration` variant plus its accessor and `withXxx` in `ui/builder/model/BuilderPathStep.kt`,
       a branch in `OperandText.pathToDsl` **and** `pathToLabel`, a branch in
@@ -135,6 +140,10 @@ invariants below — they are the reason the pair does not become two half-edito
   They are rendered under the row by the outline; `InspectorPanel` still hosts them for a selection made
   outside the Visual tab, and adds the vertical scroll there — `BuilderInspector` has none of its own,
   because inside the outline it would be a scroll inside a scroll.
+  The same editor must fit both the wide outline and the narrow side Inspector: fields side by side
+  go through `EditorFieldsRow`, which stacks them below `ControlDimens.EDITOR_FIELDS_MIN_WIDTH`, and
+  side-by-side fields pass one `labelLines` so a wrapping hint never pushes its control down.
+  `InspectorField` hints wrap to two lines, then end in "…" with the full text in a tooltip.
 
 ### The selection is one value, held where it already was
 
@@ -321,6 +330,8 @@ would be five things to keep in step. It replaced `OutlineDock`, which was the B
 - **`DockSurface` has four entries for five surfaces.** Outline and Board are one rule file with one
   selection, and whether the dock starts open is a property of the area. Giving the canvases separate
   identities is how switching canvas starts closing the dock.
+- **History stores snapshots, not selection.** `LocationHistory` keeps places (area, rule, row anchor) and
+  restores them through the existing writers; it is never the source of the current selection.
 - **The default open state lives on `DockSurface.openByDefault`**, not at the call sites. It is open for
   `RULES` — seeing the DSL a row generates is how the Builder teaches the language — and closed for the
   other three. This reverses `OutlineDock`'s "collapsed by default, it is reference material not the
@@ -434,10 +445,10 @@ did the editing. That is now reversed, and three invariants keep it that way.
   Actions previews *(last valid)* when the model has not been publishable.
 
 **Two lists in the schema format are ordered, and both were rendered as sets.** `normalizers` is a chain
-applied left to right; `argTypes` is a positional parameter list whose arity and per-index type
-`Validator` checks. Use `OrderedListEditor` for either — `allowDuplicates` is the only difference, and it
-is what makes `audit(string, string)` expressible. Do not put either back behind a chip row: a chip
-cannot hold an order, and it cannot hold the same value twice.
+applied left to right; `argTypes` holds at most `ActionDefinition.MAX_ARGUMENTS` (one) entry, because
+the rule language passes at most one argument to an action. Use `OrderedListEditor` for both
+(`maxItems` caps `argTypes`; `allowDuplicates` only matters for normalizers). Do not put either back
+behind a chip row: a chip cannot hold an order, and it cannot hold the same value twice.
 
 **A path is typed first and picked second.** `PathField` is a text box with a `Choose…` button beside
 it, never a button alone: a manifest path is frequently one that does not exist yet, because the saver

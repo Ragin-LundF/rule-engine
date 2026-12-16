@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import ruleengine.core.domain.dto.RuleBranch
 import ruleengine.dsl.ast.ValueExpressionRenderer
 import ruleengine.dsl.ast.rule.ActionAst
@@ -40,6 +39,8 @@ import ui.diagrams.render.flow.FlowPaths
 import ui.diagrams.render.flow.FlowSelection
 import ui.diagrams.render.flow.MapIntro
 import ui.diagrams.render.flow.flowNode
+import ui.theme.dimens.ControlDimens
+import ui.theme.dimens.PanelDimens
 
 /**
  * Rules grouped by what they produce instead of by the file they live in: every rule on the left, every
@@ -73,7 +74,10 @@ internal fun OutcomeMapDiagram(
     var selected by remember(map) { mutableStateOf<String?>(value = null) }
 
     if (map.buckets.isEmpty() && map.ungrouped.isEmpty()) {
-        Box(modifier = Modifier.fillMaxWidth().padding(all = 48.dp), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(all = PanelDimens.SPACE_48),
+            contentAlignment = Alignment.Center,
+        ) {
             DiagramPlaceholderContent(
                 headline = "No outcomes to group",
                 hint = "Rules need at least one action with a literal first argument",
@@ -90,9 +94,12 @@ internal fun OutcomeMapDiagram(
     )
     val visibleRules = map.grouped.filter { rule -> lit == null || FlowModel.ruleId(id = rule.id) in lit }
 
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space = 20.dp)) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_20),
+    ) {
         if (map.buckets.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(space = 10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_10)) {
                 MapIntro(
                     selectedLabel = selected?.substringAfter(delimiter = ':'),
                     onClear = { selected = null },
@@ -199,9 +206,12 @@ private fun BucketNodes(map: OutcomeMap, bounds: FlowBounds, selection: FlowSele
  */
 @Composable
 private fun UngroupedSection(rules: List<RuleAst>) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space = 8.dp)) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_8),
+    ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_10),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DiagramIdentifier(text = "not groupable", color = TextDesc, fontSize = 13, weight = FontWeight.SemiBold)
@@ -211,11 +221,15 @@ private fun UngroupedSection(rules: List<RuleAst>) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shape = RoundedCornerShape(size = 6.dp))
+                    .clip(shape = RoundedCornerShape(size = PanelDimens.RADIUS_6))
                     .background(color = NodeBgCondition)
-                    .border(width = 1.dp, color = BorderCondition, shape = RoundedCornerShape(size = 6.dp))
-                    .padding(all = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(space = 2.dp),
+                    .border(
+                        width = ControlDimens.BORDER,
+                        color = BorderCondition,
+                        shape = RoundedCornerShape(size = PanelDimens.RADIUS_6),
+                    )
+                    .padding(all = PanelDimens.SPACE_10),
+                verticalArrangement = Arrangement.spacedBy(space = PanelDimens.SPACE_2),
             ) {
                 DiagramIdentifier(text = rule.id, color = LabelRule)
                 DiagramConditionLine(text = ValueExpressionRenderer.renderExpression(expr = rule.condition))
