@@ -2,7 +2,7 @@
 kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
 # Jackson 3 series - prefer the latest compatible 3.x release. You can update this to a newer patch version if available.
-jackson2 = "2.22"
+jackson2 = "2.23"
 jackson3 = "3.2.4"
 
 [libraries]
